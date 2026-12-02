@@ -11,7 +11,7 @@ return new class extends Migration
 
     public function up(): void
     {
-        if (! Schema::hasIndex('tournament_teams', 'tournament_teams_unique')) {
+        if (! Schema::hasIndex('tournament_teams', ['tournament_id', 'team_id'], 'unique')) {
             Schema::table('tournament_teams', function (Blueprint $table): void {
                 $table->unique(['tournament_id', 'team_id'], 'tournament_teams_unique');
             });
