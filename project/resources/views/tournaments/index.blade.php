@@ -104,8 +104,10 @@
                         </th>
                     @endif
                     <th class="px-3 py-3">Nombre</th>
+                    <th class="px-3 py-3">Tipo</th>
                     <th class="px-3 py-3">Liga</th>
                     <th class="px-3 py-3">Temporada</th>
+                    <th class="px-3 py-3 text-center">Equipos</th>
                     <th class="px-3 py-3">Fecha de Inicio</th>
                     <th class="px-3 py-3">Estado</th>
                 </tr>
@@ -132,8 +134,10 @@
                         <td class="px-3 py-3 font-medium text-gray-800">
                             {{ $tournament->name }}
                         </td>
+                        <td class="px-3 py-3 text-gray-600">{{ $tournament->formatLabel() }}</td>
                         <td class="px-3 py-3 text-gray-600">{{ $tournament->league->name ?? '—' }}</td>
                         <td class="px-3 py-3 text-gray-600">{{ $tournament->season ?? '—' }}</td>
+                        <td class="px-3 py-3 text-center text-gray-600">{{ $tournament->teams_count ?? '—' }}</td>
                         <td class="px-3 py-3 text-gray-600">{{ $tournament->start_date?->format('d/m/Y') ?? '—' }}</td>
                         <td class="px-3 py-3">
                             <span class="inline-flex items-center rounded-md px-2 py-1 text-xs font-medium ring-1 ring-inset
@@ -147,7 +151,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $canDelete ? 6 : 5 }}" class="px-3 py-8 text-center text-gray-500">No hay torneos registrados.</td>
+                        <td colspan="{{ $canDelete ? 8 : 7 }}" class="px-3 py-8 text-center text-gray-500">No hay torneos registrados.</td>
                     </tr>
                 @endforelse
             </tbody>
