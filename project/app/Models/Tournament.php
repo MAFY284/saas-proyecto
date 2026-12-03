@@ -35,12 +35,20 @@ class Tournament extends Model
 
     public const FORMATS = [
         'league' => 'Liga',
-        'knockout' => 'Eliminación directa',
+        'knockout' => 'Relámpago',
         'cup' => 'Copa',
         'group_stage' => 'Fase de grupos',
-        'mixed' => 'Mixto: grupos + eliminación',
-        'triangular' => 'Triangular',
         'quadrangular' => 'Cuadrangular',
+    ];
+
+    /**
+     * Tipos anteriores que solo se usan para mostrar registros históricos.
+     *
+     * @var array<string, string>
+     */
+    private const LEGACY_FORMAT_LABELS = [
+        'mixed' => 'Fase de grupos',
+        'triangular' => 'Triangular',
         'hexagonal' => 'Hexagonal',
         'friendly' => 'Amistoso',
         'other' => 'Otro',
@@ -79,6 +87,8 @@ class Tournament extends Model
 
     public function formatLabel(): string
     {
-        return self::FORMATS[$this->format] ?? ucfirst((string) $this->format);
+        return self::FORMATS[$this->format]
+            ?? self::LEGACY_FORMAT_LABELS[$this->format]
+            ?? ucfirst((string) $this->format);
     }
 }

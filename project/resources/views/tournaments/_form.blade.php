@@ -1,5 +1,7 @@
 @php
     $tournament = $tournament ?? null;
+    $selectedFormat = old('format', $tournament?->format ?? 'league');
+    $isLegacyFormat = $tournament?->exists && ! array_key_exists($selectedFormat, $formats);
     $fieldClass = 'w-full rounded-lg border border-gray-300 bg-white px-[0.7rem] py-[0.55rem] font-sans focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600';
 @endphp
 
@@ -58,8 +60,13 @@
     <div>
         <label for="format" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Tipo de torneo</label>
         <select id="format" name="format" required class="{{ $fieldClass }}">
+            @if ($isLegacyFormat)
+                <option value="" disabled selected>
+                    {{ $tournament->formatLabel() }} (tipo anterior, selecciona uno nuevo)
+                </option>
+            @endif
             @foreach ($formats as $value => $label)
-                <option value="{{ $value }}" @selected(old('format', $tournament?->format ?? 'league') === $value)>
+                <option value="{{ $value }}" @selected($selectedFormat === $value)>
                     {{ $label }}
                 </option>
             @endforeach
@@ -87,7 +94,7 @@
         @enderror
     </div>
 
-    <div data-format-fields="group_stage mixed" class="hidden">
+    <div data-format-fields="group_stage" class="hidden">
         <label for="groups_count" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Número de grupos</label>
         <input
             id="groups_count"
@@ -104,7 +111,7 @@
         @enderror
     </div>
 
-    <div data-format-fields="group_stage mixed" class="hidden">
+    <div data-format-fields="group_stage" class="hidden">
         <label for="qualifiers_per_group" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Clasificados por grupo</label>
         <input
             id="qualifiers_per_group"
@@ -139,7 +146,7 @@
         @enderror
     </div>
 
-    <div data-format-fields="league knockout cup group_stage mixed triangular quadrangular hexagonal" class="hidden">
+    <div data-format-fields="league knockout cup group_stage quadrangular" class="hidden">
         <input type="hidden" name="has_return_leg" value="0">
         <label class="inline-flex items-center gap-2 pt-7 text-[0.9rem] font-semibold text-gray-700">
             <input
@@ -207,9 +214,7 @@
             const fields = [...document.querySelectorAll('[data-format-fields]')];
             const teamsCount = document.getElementById('teams_count');
             const autoTeams = {
-                triangular: 3,
                 quadrangular: 4,
-                hexagonal: 6,
             };
 
             function updateFormatFields() {
