@@ -157,6 +157,8 @@ class FootballDemoSeeder extends Seeder
             'start_date' => now()->startOfYear()->toDateString(),
             'end_date' => now()->endOfYear()->toDateString(),
             'format' => 'league',
+            'teams_count' => 16,
+            'has_return_leg' => true,
             'status' => 'active',
         ]);
 
