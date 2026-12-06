@@ -67,6 +67,38 @@
         @enderror
     </div>
 
+    <!-- Liga -->
+    <div>
+        <label for="league_id" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Liga</label>
+        <select id="league_id" name="league_id" class="{{ $fieldClass }}">
+            <option value="">Sin liga</option>
+            @foreach ($leagues as $league)
+                <option value="{{ $league->id }}" @selected(old('league_id', $team->league_id) == $league->id)>
+                    {{ $league->name }}
+                </option>
+            @endforeach
+        </select>
+        @error('league_id')
+            <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
+        @enderror
+    </div>
+
+    <!-- Sede / Cancha -->
+    <div>
+        <label for="field_id" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Sede / Cancha</label>
+        <select id="field_id" name="field_id" class="{{ $fieldClass }}">
+            <option value="">Sin sede / cancha</option>
+            @foreach ($fields as $field)
+                <option value="{{ $field->id }}" @selected(old('field_id', $team->field_id) == $field->id)>
+                    {{ $field->name }}
+                </option>
+            @endforeach
+        </select>
+        @error('field_id')
+            <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
+        @enderror
+    </div>
+
     <!-- Correo de contacto -->
     <div>
         <label for="contact_email" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Correo de contacto</label>
@@ -164,7 +196,7 @@
         </div>
 
         @error('logo_url')
-            <span class="mt-1.5 block text-xs text-red-700">{{ $message %></span>
+            <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
         @enderror
     </div>
 </div>
@@ -234,7 +266,7 @@
                     imagePreview.src = e.target.result;
                     fileName.textContent = file.name;
                     uploadPrompt.classList.add('hidden');
-                    previewController.classList.remove('hidden');
+                    previewContainer.classList.remove('hidden');
                     previewContainer.classList.add('flex');
                 }
                 reader.readAsDataURL(file);
