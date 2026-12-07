@@ -12,6 +12,8 @@ use App\Models\Localidad;
 
 #[Fillable([
     'locality_id',
+    'league_id',
+    'field_id',
     'name',
     'slug',
     'short_name',
@@ -40,6 +42,22 @@ class Team extends Model
     public function locality(): BelongsTo
     {
         return $this->belongsTo(Locality::class);
+    }
+
+    /**
+     * Relación con la liga del equipo.
+     */
+    public function league(): BelongsTo
+    {
+        return $this->belongsTo(League::class);
+    }
+
+    /**
+     * Relación con la sede / cancha base del equipo.
+     */
+    public function field(): BelongsTo
+    {
+        return $this->belongsTo(Field::class);
     }
 
     public function players(): BelongsToMany

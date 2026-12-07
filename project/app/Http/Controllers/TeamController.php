@@ -19,7 +19,7 @@ class TeamController extends Controller
         $search = $request->input('q');
         $status = $request->input('status');
 
-        $query = Team::with('locality')->latest();
+        $query = Team::with(['locality', 'league', 'field'])->latest();
 
         // Aplicar filtro de búsqueda si existe
         if (!empty($search)) {
@@ -27,6 +27,12 @@ class TeamController extends Controller
                 $q->where('name', 'like', "%{$search}%")
                   ->orWhere('short_name', 'like', "%{$search}%")
                   ->orWhereHas('locality', function ($subQuery) use ($search) {
+                      $subQuery->where('name', 'like', "%{$search}%");
+                  })
+                  ->orWhereHas('league', function ($subQuery) use ($search) {
+                      $subQuery->where('name', 'like', "%{$search}%");
+                  })
+                  ->orWhereHas('field', function ($subQuery) use ($search) {
                       $subQuery->where('name', 'like', "%{$search}%");
                   });
             });
@@ -48,7 +54,10 @@ class TeamController extends Controller
     public function create()
     {
         $localities = DB::table('localities')->orderBy('name', 'asc')->get();
-        return view('teams.create', compact('localities'));
+        $leagues = DB::table('leagues')->orderBy('name', 'asc')->get();
+        $fields = DB::table('fields')->orderBy('name', 'asc')->get();
+
+        return view('teams.create', compact('localities', 'leagues', 'fields'));
     }
 
     /**
@@ -59,6 +68,8 @@ class TeamController extends Controller
         $request->validate([
             'name'          => 'required|string|max:255|unique:teams,name',
             'locality_id'   => 'required|exists:localities,id',
+            'league_id'     => 'nullable|exists:leagues,id',
+            'field_id'      => 'nullable|exists:fields,id',
             'short_name'    => 'nullable|string|max:50',
             'contact_email' => 'nullable|email|max:255',
             'contact_phone' => ['nullable', 'string', 'max:20', new ValidMexicanPhone()],
@@ -69,6 +80,8 @@ class TeamController extends Controller
             'name.unique'           => 'Ya existe un equipo registrado con este nombre.',
             'locality_id.required'  => 'Debes seleccionar una localidad.',
             'locality_id.exists'    => 'La localidad seleccionada no es válida.',
+            'league_id.exists'      => 'La liga seleccionada no es válida.',
+            'field_id.exists'       => 'La sede o cancha seleccionada no es válida.',
             'contact_email.email'   => 'El formato del correo electrónico no es válido.',
             'logo_url.image'        => 'El archivo seleccionado debe ser una imagen.',
             'logo_url.mimes'        => 'El logo debe ser un archivo de tipo: jpeg, png, jpg, gif.',
@@ -84,6 +97,8 @@ class TeamController extends Controller
             'name'          => $request->name,
             'slug'          => Str::slug($request->name),
             'locality_id'   => $request->locality_id,
+            'league_id'     => $request->league_id ?: null,
+            'field_id'      => $request->field_id ?: null,
             'short_name'    => $request->short_name,
             'contact_email' => $request->contact_email,
             'contact_phone' => $request->contact_phone,
@@ -100,7 +115,10 @@ class TeamController extends Controller
     public function edit(Team $team)
     {
         $localities = DB::table('localities')->orderBy('name', 'asc')->get();
-        return view('teams.edit', compact('team', 'localities'));
+        $leagues = DB::table('leagues')->orderBy('name', 'asc')->get();
+        $fields = DB::table('fields')->orderBy('name', 'asc')->get();
+
+        return view('teams.edit', compact('team', 'localities', 'leagues', 'fields'));
     }
 
     /**
@@ -111,6 +129,8 @@ class TeamController extends Controller
         $request->validate([
             'name'          => 'required|string|max:255|unique:teams,name,' . $team->id,
             'locality_id'   => 'required|exists:localities,id',
+            'league_id'     => 'nullable|exists:leagues,id',
+            'field_id'      => 'nullable|exists:fields,id',
             'short_name'    => 'nullable|string|max:50',
             'contact_email' => 'nullable|email|max:255',
             'contact_phone' => ['nullable', 'string', 'max:20', new ValidMexicanPhone()],
@@ -121,6 +141,8 @@ class TeamController extends Controller
             'name.unique'           => 'Ya existe un equipo registrado con este nombre.',
             'locality_id.required'  => 'Debes seleccionar una localidad.',
             'locality_id.exists'    => 'La localidad seleccionada no es válida.',
+            'league_id.exists'      => 'La liga seleccionada no es válida.',
+            'field_id.exists'       => 'La sede o cancha seleccionada no es válida.',
             'contact_email.email'   => 'El formato del correo electrónico no es válido.',
             'logo_url.image'        => 'El archivo seleccionado debe ser una imagen.',
             'logo_url.mimes'        => 'El logo debe ser un archivo de tipo: jpeg, png, jpg, gif.',
@@ -139,6 +161,8 @@ class TeamController extends Controller
             'name'          => $request->name,
             'slug'          => Str::slug($request->name),
             'locality_id'   => $request->locality_id,
+            'league_id'     => $request->league_id ?: null,
+            'field_id'      => $request->field_id ?: null,
             'short_name'    => $request->short_name,
             'contact_email' => $request->contact_email,
             'contact_phone' => $request->contact_phone,
@@ -148,6 +172,7 @@ class TeamController extends Controller
 
         return redirect()->route('teams.index')->with('success', 'Equipo actualizado correctamente.');
     }
+
     /**
      * Elimina uno o varios equipos seleccionados.
      */

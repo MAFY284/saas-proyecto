@@ -29,7 +29,7 @@
                 type="search"
                 name="q"
                 value="{{ $search ?? '' }}"
-                placeholder="Buscar por equipo, abreviatura o localidad..."
+                placeholder="Buscar por equipo, abreviatura, localidad, liga o cancha..."
                 class="w-full rounded-lg border border-gray-300 py-2 pr-3 pl-9 text-sm text-gray-800 placeholder:text-gray-400 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600"
             >
         </div>
@@ -143,6 +143,8 @@
                     <th class="px-3 py-3">Nombre</th>
                     <th class="px-3 py-3">Abreviatura</th>
                     <th class="px-3 py-3">Localidad</th>
+                    <th class="px-3 py-3">Liga</th>
+                    <th class="px-3 py-3">Sede / Cancha</th>
                     <th class="px-3 py-3">Correo</th>
                     <th class="px-3 py-3 text-center">Estado</th>
                 </tr>
@@ -176,6 +178,12 @@
                             {{ $team->locality?->name ?? '—' }}
                         </td>
                         <td class="px-3 py-3 text-gray-600">
+                            {{ $team->league?->name ?? '—' }}
+                        </td>
+                        <td class="px-3 py-3 text-gray-600">
+                            {{ $team->field?->name ?? '—' }}
+                        </td>
+                        <td class="px-3 py-3 text-gray-600">
                             {{ $team->contact_email ?? '—' }}
                         </td>
                         <td class="px-3 py-3 text-center">
@@ -192,7 +200,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $canDelete ? 6 : 5 }}" class="px-3 py-8 text-center text-gray-500">No hay equipos registrados.</td>
+                        <td colspan="{{ $canDelete ? 8 : 7 }}" class="px-3 py-8 text-center text-gray-500">No hay equipos registrados.</td>
                     </tr>
                 @endforelse
             </tbody>
