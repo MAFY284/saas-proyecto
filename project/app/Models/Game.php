@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'local_goals',
     'visitor_goals',
     'matchday',
+    'matchday_id',
     'status',
     'notes',
 ])]
@@ -44,12 +45,24 @@ class Game extends Model
             'local_goals' => 'integer',
             'visitor_goals' => 'integer',
             'matchday' => 'integer',
+            'matchday_id' => 'integer',
         ];
     }
 
     public function tournament(): BelongsTo
     {
         return $this->belongsTo(Tournament::class);
+    }
+
+    /**
+     * Jornada registrada del partido.
+     *
+     * Se llama matchdayRecord para no chocar con el atributo heredado
+     * matchday (número de jornada) de la tabla matches.
+     */
+    public function matchdayRecord(): BelongsTo
+    {
+        return $this->belongsTo(Matchday::class, 'matchday_id');
     }
 
     public function localTeam(): BelongsTo

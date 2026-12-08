@@ -35,6 +35,8 @@ class Permission extends Model
         'matches' => 'Partidos',
         'referee_cards' => 'Cédulas arbitrales',
         'tournaments' => 'Torneos',
+        'eliminations' => 'Eliminatorias',
+        'matchdays' => 'Jornadas',
         'fields' => 'Canchas',
         'roles' => 'Roles y Permisos',
     ];
@@ -47,6 +49,8 @@ class Permission extends Model
         'matches' => 'matches',
         'referee_cards' => 'referee_cards',
         'tournaments' => 'tournaments',
+        'eliminations' => 'eliminations',
+        'matchdays' => 'matchdays',
         'fields' => 'fields',
         'roles' => 'roles',
     ];
@@ -70,4 +74,3 @@ class Permission extends Model
         return $this->belongsToMany(Role::class, 'role_permissions', 'permission_id', 'role_id');
     }
 }
-

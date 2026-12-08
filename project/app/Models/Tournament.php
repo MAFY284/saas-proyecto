@@ -80,6 +80,11 @@ class Tournament extends Model
         return $this->hasMany(Game::class);
     }
 
+    public function eliminations(): HasMany
+    {
+        return $this->hasMany(Elimination::class);
+    }
+
     public function statusLabel(): string
     {
         return self::STATUSES[$this->status] ?? ucfirst((string) $this->status);
