@@ -2,6 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\RefereeCard;
+use App\Models\RefereeCardPlayer;
+use App\Observers\RefereeCardObserver;
+use App\Observers\RefereeCardPlayerObserver;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -20,6 +24,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        RefereeCard::observe(RefereeCardObserver::class);
+        RefereeCardPlayer::observe(RefereeCardPlayerObserver::class);
+
         View::composer('layouts.partials.navbar', function ($view) {
             $link = function (string $label, string $route, string $method = 'GET', ?string $active = null): array {
                 return [
@@ -54,6 +61,7 @@ class AppServiceProvider extends ServiceProvider
                     ['Equipos', 'teams', 'teams'],
                     ['Jugadores', 'players', 'players'],
                     ['Sedes', 'fields', 'fields'],
+                    ['Estadísticas', 'statistics', 'statistics'],
                 ];
 
                 foreach ($sportsLinks as [$label, $module, $resource]) {
@@ -84,6 +92,7 @@ class AppServiceProvider extends ServiceProvider
                             'players.*',
                             'fields.*',
                             'tournaments.*',
+                            'statistics.*',
                         ),
                         'items'     => $sportsItems,
                     ]]),

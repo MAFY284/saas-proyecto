@@ -8,6 +8,7 @@ use App\Http\Controllers\PlayerController;
 use App\Http\Controllers\PositionController;
 use App\Http\Controllers\RefereeCardController;
 use App\Http\Controllers\RegisterController;
+use App\Http\Controllers\StatisticController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -68,6 +69,9 @@ Route::middleware('auth')->group(function () {
 
     Route::delete('fields/destroy', [FieldController::class, 'destroy'])->name('fields.destroy');
     Route::resource('fields', FieldController::class)->except(['show', 'destroy']);
+
+    Route::get('statistics', [StatisticController::class, 'index'])->name('statistics.index');
+    Route::get('statistics/data', [StatisticController::class, 'data'])->name('statistics.data');
 });
 
 require __DIR__.'/leagues.php';

@@ -36,6 +36,7 @@ class Permission extends Model
         'referee_cards' => 'Cédulas arbitrales',
         'tournaments' => 'Torneos',
         'fields' => 'Canchas',
+        'statistics' => 'Estadísticas',
         'roles' => 'Roles y Permisos',
     ];
 
@@ -48,6 +49,7 @@ class Permission extends Model
         'referee_cards' => 'referee_cards',
         'tournaments' => 'tournaments',
         'fields' => 'fields',
+        'statistics' => 'statistics',
         'roles' => 'roles',
     ];
 
