@@ -1,9 +1,11 @@
 <?php
 
 use App\Http\Controllers\AccessController;
+use App\Http\Controllers\EliminationController;
 use App\Http\Controllers\FieldController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\MatchController;
+use App\Http\Controllers\MatchdayController;
 use App\Http\Controllers\PlayerController;
 use App\Http\Controllers\PositionController;
 use App\Http\Controllers\RefereeCardController;
@@ -52,7 +54,7 @@ Route::middleware('auth')->group(function () {
         ->except(['show', 'destroy']);
 
     Route::post('/logout', [LoginController::class, 'destroy'])
-    ->name('logout');
+        ->name('logout');
 
     // Administración de posiciones de jugadores
     Route::get('positions', [PositionController::class, 'index'])
@@ -69,6 +71,14 @@ Route::middleware('auth')->group(function () {
 
     Route::delete('fields/destroy', [FieldController::class, 'destroy'])->name('fields.destroy');
     Route::resource('fields', FieldController::class)->except(['show', 'destroy']);
+
+    Route::delete('eliminations/bulk', [EliminationController::class, 'destroy'])
+        ->name('eliminations.destroy-selected');
+    Route::resource('eliminations', EliminationController::class)->except(['show']);
+
+    Route::delete('matchdays/bulk', [MatchdayController::class, 'destroy'])
+        ->name('matchdays.destroy-selected');
+    Route::resource('matchdays', MatchdayController::class)->except(['show']);
 
     Route::get('statistics', [StatisticController::class, 'index'])->name('statistics.index');
     Route::get('statistics/data', [StatisticController::class, 'data'])->name('statistics.data');

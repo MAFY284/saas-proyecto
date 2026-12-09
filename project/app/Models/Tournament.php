@@ -6,7 +6,9 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'league_id',
@@ -75,9 +77,50 @@ class Tournament extends Model
         return $this->belongsTo(League::class);
     }
 
+    public function teams(): BelongsToMany
+    {
+        return $this->belongsToMany(Team::class, 'tournament_teams')
+            ->withPivot(['group_name', 'points'])
+            ->withTimestamps();
+    }
+
+    public function fields(): BelongsToMany
+    {
+        return $this->belongsToMany(Field::class, 'tournament_fields')
+            ->withTimestamps();
+    }
+
     public function games(): HasMany
     {
         return $this->hasMany(Game::class);
+    }
+
+    public function quadrangularSchedule(): HasOne
+    {
+        return $this->hasOne(QuadrangularSchedule::class);
+    }
+
+    public function quadrangularFinal(): HasOne
+    {
+        return $this->hasOne(Game::class)
+            ->whereIn('matches.matchday_id', function ($query) {
+                $query->select('matchdays.id')
+                    ->from('matchdays')
+                    ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
+                    ->where('eliminations.name', 'Final')
+                    ->where('matchdays.name', 'Jornada de la final')
+                    ->whereColumn('eliminations.tournament_id', 'matches.tournament_id');
+            });
+    }
+
+    public function isQuadrangular(): bool
+    {
+        return in_array(strtolower((string) $this->format), ['quadrangular', 'cuadrangular'], true);
+    }
+
+    public function eliminations(): HasMany
+    {
+        return $this->hasMany(Elimination::class);
     }
 
     public function statusLabel(): string

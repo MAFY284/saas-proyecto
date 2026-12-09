@@ -56,6 +56,8 @@ class AppServiceProvider extends ServiceProvider
                 $sportsLinks = [
                     ['Ligas', 'leagues', 'leagues'],
                     ['Torneos', 'tournaments', 'tournaments'],
+                    ['Eliminatorias', 'eliminations', 'eliminations'],
+                    ['Jornadas', 'matchdays', 'matchdays'],
                     ['Partidos', 'matches', 'matches'],
                     ['Cédulas arbitrales', 'referee-cards', 'referee_cards'],
                     ['Equipos', 'teams', 'teams'],
@@ -92,6 +94,8 @@ class AppServiceProvider extends ServiceProvider
                             'players.*',
                             'fields.*',
                             'tournaments.*',
+                            'eliminations.*',
+                            'matchdays.*',
                             'statistics.*',
                         ),
                         'items'     => $sportsItems,

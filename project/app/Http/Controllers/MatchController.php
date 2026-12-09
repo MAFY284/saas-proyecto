@@ -25,6 +25,14 @@ class MatchController extends Controller
         }
 
         $games = Game::query()
+             ->select('matches.*')
+            ->selectSub(
+                DB::table('matchdays AS j')
+                    ->join('eliminations AS e', 'e.id', '=', 'j.elimination_id')
+                    ->whereColumn('j.id', 'matches.matchday_id')
+                    ->select('e.order'),
+                'elimination_order'
+                )
             ->with(['tournament', 'localTeam', 'visitorTeam', 'field'])
             ->when($search !== '', function ($query) use ($search) {
                 $like = '%'.addcslashes($search, '%_\\').'%';
@@ -40,11 +48,42 @@ class MatchController extends Controller
             ->when($tournamentId > 0, fn ($query) => $query->where('tournament_id', $tournamentId))
             ->when($status !== '', fn ($query) => $query->where('status', $status))
             ->orderByDesc('date_time')
-            ->paginate(8)
-            ->withQueryString();
+            ->orderByDesc('id')
+            ->get();
+
+        $groups = $games->groupBy(function (Game $game) {
+            if ($game->tournament?->isQuadrangular()) {
+                return 'tournament-'.$game->tournament_id;
+            }
+
+            return 'match-'.$game->id;
+        })->values();
+
+        $page = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage();
+
+            $pageGroups = $groups->forPage($page, 8);
+
+        $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
+            $pageGroups,
+            $groups->count(),
+            8,
+            $page,
+            ['path' => $request->url()]
+        );
+
+        $paginator->withQueryString();
+
+        $games = $pageGroups->flatMap(function ($group) {
+            return $group->sortBy([
+                ['elimination_order', 'asc'],
+                ['date_time', 'asc'],
+                ['id', 'asc'],
+            ])->values();
+        });
 
         return view('matches.index', [
             'games' => $games,
+            'paginator' => $paginator,
             'search' => $search,
             'tournamentId' => $tournamentId,
             'status' => $status,
@@ -78,22 +117,201 @@ class MatchController extends Controller
 
     public function edit(Game $game)
     {
+        $quadrangularStage = $game->tournament?->isQuadrangular()
+        ? DB::table('matchdays AS j')
+            ->join('eliminations AS e', 'e.id', '=', 'j.elimination_id')
+            ->where('j.id', $game->matchday_id)
+            ->value('e.order')
+            : null;
         return view('matches.edit', [
             'game' => $game,
+            'quadrangularStage' => $quadrangularStage,
             ...$this->formOptions(),
         ]);
     }
 
     public function update(Request $request, Game $game)
-    {
+        {
         $data = $this->validatedData($request, $game);
-        $data = $this->resolveNames($data, $game);
 
-        $game->update($data);
+        DB::transaction(function () use ($data, $game) {
+            $tournament = $game->tournament()->lockForUpdate()->firstOrFail();
+
+            $semifinalMatchdayId = DB::table('matchdays')
+                ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
+                ->where('eliminations.tournament_id', $tournament->id)
+                ->where('eliminations.name', 'Semifinales')
+                ->where('matchdays.name', 'Jornada de semifinales')
+                ->value('matchdays.id');
+
+            $isSemifinal = $tournament->isQuadrangular()
+                && $semifinalMatchdayId !== null
+                && (int) $game->matchday_id === (int) $semifinalMatchdayId;
+
+                        $isFinal = $tournament->isQuadrangular()
+                && $tournament->quadrangularFinal()
+                    ->whereKey($game->getKey())
+                    ->exists();
+
+            if ($isSemifinal || $isFinal) {
+                    if ($isSemifinal && $game->status === 'scheduled') {
+                    foreach (['local', 'visitor'] as $side) {
+                        $teamColumn = $side . '_team_id';
+                        $nameField = $side . '_team_name';
+
+                        if ($game->{$teamColumn} !== null) {
+                            continue;
+                        }
+
+                        $team = Team::query()
+                            ->where('is_active', true)
+                            ->where('name', $data[$nameField])
+                            ->first();
+
+                        if (!$team || $tournament->teams()->whereKey($team->id)->exists()) {
+                            throw ValidationException::withMessages([
+                                $nameField => 'Selecciona un equipo activo que aún no esté inscrito en este cuadrangular.',
+                            ]);
+                        }
+
+                        $game->{$teamColumn} = $team->id;
+                        $tournament->teams()->syncWithoutDetaching([$team->id]);
+                    }
+                }
+
+                if (in_array($data['status'], ['in_progress', 'finished'], true)
+                    && ($game->local_team_id === null || $game->visitor_team_id === null)) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Asigna ambos equipos antes de iniciar o finalizar el partido.',
+                    ]);
+                }
+                if ($data['status'] === 'finished'
+                    && (int) $data['local_goals'] === (int) $data['visitor_goals']) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'local_goals' => $isFinal
+                            ? 'La final debe tener un ganador para quedar finalizada.'
+                            : 'La semifinal debe tener un ganador para quedar finalizada.',
+                    ]);
+                }
+
+                     if ($isSemifinal) {
+                    $final = $tournament->quadrangularFinal()->first();
+
+                    if ($final && in_array($final->status, ['in_progress', 'finished'], true)) {
+                        $currentWinner = $game->local_goals <=> $game->visitor_goals;
+                        $submittedWinner = (int) $data['local_goals'] <=> (int) $data['visitor_goals'];
+
+                        if ($data['status'] !== 'finished' || $submittedWinner !== $currentWinner) {
+                            throw \Illuminate\Validation\ValidationException::withMessages([
+                                'local_goals' => 'La final ya comenzó o terminó. El ganador de la semifinal debe conservarse.',
+                            ]);
+                        }
+                    }
+                }
+
+                $game->update(array_intersect_key($data, array_flip([
+                    'local_goals',
+                    'visitor_goals',
+                    'status',
+                    'notes',
+                ])));
+
+                if ($isSemifinal) {
+                    $this->createQuadrangularFinal($tournament, (int) $semifinalMatchdayId);
+                }
+
+                return;
+            }
+
+            $game->update($this->resolveNames($data, $game));
+            
+        });
 
         return redirect()
             ->route('matches.index')
             ->with('status', 'Partido actualizado.');
+    }
+
+    private function createQuadrangularFinal(
+        \App\Models\Tournament $tournament,
+        int $semifinalMatchdayId
+    ): void {
+        $semifinals = $tournament->games()
+            ->where('matchday_id', $semifinalMatchdayId)
+            ->orderBy('id')
+            ->get();
+
+                if ($semifinals->count() !== 2) {
+            return;
+        }
+
+        $schedule = $tournament->quadrangularSchedule()->firstOrFail();
+        $date = $tournament->start_date->format('Y-m-d');
+        $timestamp = now();
+
+        $finalElimination = DB::table('eliminations')
+            ->where('tournament_id', $tournament->id)
+            ->where('name', 'Final');
+
+        $eliminationId = $finalElimination->value('id');
+
+        if ($eliminationId === null) {
+            $eliminationId = DB::table('eliminations')->insertGetId([
+                'tournament_id' => $tournament->id,
+                'name' => 'Final',
+                'start_date' => $date,
+                'end_date' => $date,
+                'order' => 2,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ]);
+        }
+
+        $matchdayId = DB::table('matchdays')
+            ->where('elimination_id', $eliminationId)
+            ->where('name', 'Jornada de la final')
+            ->value('id');
+
+        if ($matchdayId === null) {
+            $matchdayId = DB::table('matchdays')->insertGetId([
+                'elimination_id' => $eliminationId,
+                'name' => 'Jornada de la final',
+                'date' => $date,
+                'created_at' => $timestamp,
+                'updated_at' => $timestamp,
+            ]);
+        }
+
+         $winners = $semifinals->map(function (Game $game) {
+            if ($game->status !== 'finished'
+                || $game->local_team_id === null
+                || $game->visitor_team_id === null
+                || $game->local_goals === $game->visitor_goals) {
+                return null;
+            }
+
+            return $game->local_goals > $game->visitor_goals
+                ? $game->local_team_id
+                : $game->visitor_team_id;
+        });
+
+        $final = $tournament->games()->firstOrCreate(
+            ['matchday_id' => $matchdayId],
+            [
+                'local_team_id' => $winners[0],
+                'visitor_team_id' => $winners[1],
+                'field_id' => $semifinals[0]->field_id,
+                'date_time' => $date . ' ' . substr((string) $schedule->final_time, 0, 5) . ':00',
+                'status' => 'scheduled',
+            ]
+        );
+        
+            if ($final->status === 'scheduled') {
+            $final->update([
+                'local_team_id' => $winners[0],
+                'visitor_team_id' => $winners[1],
+            ]);
+        }
     }
 
     public function destroy(Request $request, ?Game $game = null)

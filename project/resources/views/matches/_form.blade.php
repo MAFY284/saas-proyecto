@@ -80,14 +80,24 @@
 
     <div>
         <label for="matchday" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Jornada</label>
-        <input
-            id="matchday"
-            name="matchday"
-            type="number"
-            min="1"
-            value="{{ old('matchday', $game->matchday) }}"
-            class="{{ $fieldClass }}"
-        >
+            @if (in_array((int) ($quadrangularStage ?? 0), [1, 2], true))
+            <input
+                id="matchday"
+                type="text"
+                value="{{ (int) $quadrangularStage === 1 ? '1 — Semifinales' : '2 — Final' }}"
+                class="{{ $fieldClass }}"
+                readonly
+            >
+        @else
+            <input
+                id="matchday"
+                name="matchday"
+                type="number"
+                min="1"
+                value="{{ old('matchday', $game->matchday) }}"
+                class="{{ $fieldClass }}"
+            >
+        @endif
         @error('matchday')
             <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
         @enderror
