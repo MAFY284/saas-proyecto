@@ -127,6 +127,24 @@ class TeamController extends Controller
     public function update(Request $request, Team $team)
     {
         $request->validate([
+            'is_active' => 'required|in:0,1',
+        ]);
+
+        // Si el equipo estaba activo, no se permite modificar sus datos
+        if ((int) $team->is_active === 1) {
+            if ((int) $request->is_active === 1) {
+                return redirect()->route('teams.edit', $team)
+                    ->with('error', 'No se pueden modificar los datos de un equipo activo. Desactívalo primero.');
+            }
+
+            // Si el usuario presionó "Desactivar" y guardó, solo cambiamos el estado a inactivo
+            $team->update(['is_active' => 0]);
+
+            return redirect()->route('teams.edit', $team)
+                ->with('success', 'Equipo desactivado. Ahora puedes modificar sus datos.');
+        }
+
+        $request->validate([
             'name'          => 'required|string|max:255|unique:teams,name,' . $team->id,
             'locality_id'   => 'required|exists:localities,id',
             'league_id'     => 'nullable|exists:leagues,id',
