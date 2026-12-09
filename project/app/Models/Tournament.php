@@ -118,6 +118,11 @@ class Tournament extends Model
         return in_array(strtolower((string) $this->format), ['quadrangular', 'cuadrangular'], true);
     }
 
+    public function eliminations(): HasMany
+    {
+        return $this->hasMany(Elimination::class);
+    }
+
     public function statusLabel(): string
     {
         return self::STATUSES[$this->status] ?? ucfirst((string) $this->status);

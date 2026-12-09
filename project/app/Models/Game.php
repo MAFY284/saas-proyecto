@@ -54,6 +54,17 @@ class Game extends Model
         return $this->belongsTo(Tournament::class);
     }
 
+    /**
+     * Jornada registrada del partido.
+     *
+     * Se llama matchdayRecord para no chocar con el atributo heredado
+     * matchday (número de jornada) de la tabla matches.
+     */
+    public function matchdayRecord(): BelongsTo
+    {
+        return $this->belongsTo(Matchday::class, 'matchday_id');
+    }
+
     public function localTeam(): BelongsTo
     {
         return $this->belongsTo(Team::class, 'local_team_id');
