@@ -83,7 +83,7 @@
 @endif
 
 @section('header-right')
-    @include('pagination.header', ['paginator' => $games])
+    @include('pagination.header', ['paginator' => $paginator])
 @endsection
 
 @section('content')
@@ -159,6 +159,7 @@
                     @endif
                     <th class="px-3 py-3">Fecha</th>
                     <th class="px-3 py-3">Torneo</th>
+                    <th class="px-3 py-3">Jornada</th>
                     <th class="px-3 py-3">Local</th>
                     <th class="px-3 py-3 text-center">Resultado</th>
                     <th class="px-3 py-3">Visitante</th>
@@ -189,6 +190,15 @@
                             {{ $game->date_time?->format('d/m/Y H:i') ?? '—' }}
                         </td>
                         <td class="px-3 py-3 text-gray-600">{{ $game->tournament?->name ?? '—' }}</td>
+                        <td class="px-3 py-3 text-gray-600">
+                        @if ($game->tournament?->isQuadrangular() && (int) $game->elimination_order === 1)
+                            1 — Semifinales
+                        @elseif ($game->tournament?->isQuadrangular() && (int) $game->elimination_order === 2)
+                            2 — Final
+                        @else
+                            {{ $game->matchday ?? '-' }}
+                        @endif
+</td>
                         <td class="px-3 py-3 font-medium text-gray-800">{{ $game->localTeam?->name ?? '—' }}</td>
                         <td class="px-3 py-3 text-center font-semibold tabular-nums text-gray-800">{{ $game->scoreLabel() }}</td>
                         <td class="px-3 py-3 font-medium text-gray-800">{{ $game->visitorTeam?->name ?? '—' }}</td>
@@ -201,7 +211,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $canDelete ? 8 : 7 }}" class="px-3 py-8 text-center text-gray-500">No hay partidos registrados.</td>
+                        <td colspan="{{ $canDelete ? 9 : 8 }}" class="px-3 py-8 text-center text-gray-500">No hay partidos registrados.</td>
                     </tr>
                 @endforelse
             </tbody>
