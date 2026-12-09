@@ -24,6 +24,18 @@
     >
         Cancelar
     </a>
+    @if ($canWrite)
+        @php
+            $initialActive = (int) old('is_active', $team->is_active) === 1;
+        @endphp
+        <button
+            type="button"
+            id="toggle-status-btn"
+            class="inline-flex cursor-pointer items-center justify-center rounded-lg border px-4 py-2 text-sm font-semibold transition {{ $initialActive ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100' }}"
+        >
+            {{ $initialActive ? 'Desactivar' : 'Activar' }}
+        </button>
+    @endif
 @endsection
 
 @if ($canWrite)
