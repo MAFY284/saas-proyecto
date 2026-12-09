@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'local_goals',
     'visitor_goals',
     'matchday',
+    'matchday_id',
     'status',
     'notes',
 ])]
@@ -44,6 +45,7 @@ class Game extends Model
             'local_goals' => 'integer',
             'visitor_goals' => 'integer',
             'matchday' => 'integer',
+            'matchday_id' => 'integer',
         ];
     }
 

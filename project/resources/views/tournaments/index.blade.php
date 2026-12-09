@@ -133,6 +133,19 @@
                         @endif
                         <td class="px-3 py-3 font-medium text-gray-800">
                             {{ $tournament->name }}
+                            @if ($tournament->isQuadrangular())
+                            @php
+                                $final = $tournament->quadrangularFinal;
+                            @endphp
+
+                            @if ($final?->status === 'finished' && $final->local_goals !== $final->visitor_goals)
+                                <span class="block text-xs font-semibold text-emerald-700">
+                                    Campeón {{ $final->local_goals > $final->visitor_goals
+                                        ? $final->localTeam->name
+                                        : $final->visitorTeam->name }}
+                                </span>
+                            @endif
+                        @endif
                         </td>
                         <td class="px-3 py-3 text-gray-600">{{ $tournament->formatLabel() }}</td>
                         <td class="px-3 py-3 text-gray-600">{{ $tournament->league->name ?? '—' }}</td>
