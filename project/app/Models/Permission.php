@@ -38,6 +38,7 @@ class Permission extends Model
         'eliminations' => 'Eliminatorias',
         'matchdays' => 'Jornadas',
         'fields' => 'Canchas',
+        'statistics' => 'Estadísticas',
         'roles' => 'Roles y Permisos',
     ];
 
@@ -52,6 +53,7 @@ class Permission extends Model
         'eliminations' => 'eliminations',
         'matchdays' => 'matchdays',
         'fields' => 'fields',
+        'statistics' => 'statistics',
         'roles' => 'roles',
     ];
 
