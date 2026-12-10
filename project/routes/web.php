@@ -87,3 +87,5 @@ Route::middleware('auth')->group(function () {
 require __DIR__.'/leagues.php';
 require __DIR__.'/roles.php';
 require __DIR__.'/tournaments.php';
+require __DIR__.'/tournaments_pro.php';
+
