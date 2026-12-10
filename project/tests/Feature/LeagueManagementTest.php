@@ -176,9 +176,26 @@ class LeagueManagementTest extends TestCase
         $this->assertNotNull($league->logo_url);
         $this->assertStringStartsWith('img/ligas/', $league->logo_url);
         Storage::disk('public')->assertExists($league->logo_url);
+        $this->assertSame('/storage/'.$league->logo_url, $league->logoUrl());
         $this->get(route('leagues.index'))
             ->assertOk()
             ->assertSee('/storage/'.$league->logo_url);
+    }
+
+    public function test_los_archivos_publicos_se_pueden_leer_sin_el_enlace_de_apache(): void
+    {
+        $public = Storage::fake('public');
+        $private = Storage::fake('local');
+        $image = UploadedFile::fake()->image('logo.png');
+        $path = $public->putFile('img/ligas', $image);
+        $private->put('privado.txt', 'Contenido privado');
+
+        $this->get('/storage/'.$path)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png')
+            ->assertStreamedContent($image->get());
+        $this->get('/storage/privado.txt')->assertNotFound();
+        $this->get('/private-storage/privado.txt')->assertForbidden();
     }
 
     private function createAuthenticatedUser(): User
