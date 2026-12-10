@@ -16,6 +16,18 @@ class MatchFilterTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_los_filtros_usan_selectores_con_busqueda(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get(route('matches.index'))
+            ->assertOk()
+            ->assertSee('data-searchable-name="tournament_id"', false)
+            ->assertSee('data-searchable-name="elimination_id"', false)
+            ->assertSee('data-searchable-name="matchday_id"', false);
+    }
+
     public function test_filtra_partidos_por_eliminatoria(): void
     {
         $user = User::factory()->create();

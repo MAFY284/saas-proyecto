@@ -7,6 +7,11 @@
     $canWrite = auth()->user()->canAccess('eliminations', true);
     $canCreate = auth()->user()->canAccessAction('eliminations', 'create');
     $canDelete = auth()->user()->canAccessAction('eliminations', 'delete');
+
+    $tournamentFilterOptions = $tournaments->map(fn ($tournament) => [
+        'value' => $tournament->id,
+        'label' => $tournament->name,
+    ])->prepend(['value' => '', 'label' => 'Todos'])->values();
 @endphp
 
 @section('header-search')
@@ -59,12 +64,14 @@
         <input type="hidden" name="q" value="{{ $search }}">
         <div>
             <label for="filter-tournament" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Torneo</label>
-            <select id="filter-tournament" name="tournament_id" class="min-w-52 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600">
-                <option value="">Todos</option>
-                @foreach ($tournaments as $tournament)
-                    <option value="{{ $tournament->id }}" @selected($tournamentId === $tournament->id)>{{ $tournament->name }}</option>
-                @endforeach
-            </select>
+            <x-searchable-select
+                name="tournament_id"
+                id="filter-tournament"
+                :value="$tournamentId ?: ''"
+                :options="$tournamentFilterOptions"
+                placeholder="Buscar torneo..."
+                class="min-w-52"
+            />
         </div>
         <div>
             <label for="filter-status" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Estado</label>

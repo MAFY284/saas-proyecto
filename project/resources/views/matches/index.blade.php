@@ -7,6 +7,26 @@
     $canWrite = auth()->user()->canAccess('matches', true);
     $canCreate = auth()->user()->canAccessAction('matches', 'create');
     $canDelete = auth()->user()->canAccessAction('matches', 'delete');
+
+    $tournamentFilterOptions = $tournaments->map(fn ($tournament) => [
+        'value' => $tournament->id,
+        'label' => $tournament->name,
+    ])->prepend(['value' => '', 'label' => 'Todos'])->values();
+
+    $eliminationFilterOptions = $eliminations->map(fn ($elimination) => [
+        'value' => $elimination->id,
+        'label' => ($elimination->tournament->name ?? 'Sin torneo').' · '.$elimination->name,
+        'data' => ['tournament' => $elimination->tournament_id],
+    ])->prepend(['value' => '', 'label' => 'Todas'])->values();
+
+    $matchdayFilterOptions = $matchdays->map(fn ($matchday) => [
+        'value' => $matchday->id,
+        'label' => ($matchday->elimination?->name ?? 'Sin eliminatoria').' · '.$matchday->name,
+        'data' => [
+            'tournament' => $matchday->elimination?->tournament_id,
+            'elimination' => $matchday->elimination_id,
+        ],
+    ])->prepend(['value' => '', 'label' => 'Todas'])->values();
 @endphp
 
 @section('header-search')
@@ -98,55 +118,38 @@
 
         <div>
             <label for="filter-tournament" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Torneo</label>
-            <select
-                id="filter-tournament"
+            <x-searchable-select
                 name="tournament_id"
-                class="min-w-52 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600"
-            >
-                <option value="">Todos</option>
-                @foreach ($tournaments as $tournament)
-                    <option value="{{ $tournament->id }}" @selected((int) $tournamentId === $tournament->id)>
-                        {{ $tournament->name }}
-                    </option>
-                @endforeach
-            </select>
+                id="filter-tournament"
+                :value="$tournamentId ?: ''"
+                :options="$tournamentFilterOptions"
+                placeholder="Buscar torneo..."
+                class="min-w-52"
+            />
         </div>
 
         <div id="filter-elimination-group">
             <label for="filter-elimination" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Eliminatoria</label>
-            <select
-                id="filter-elimination"
+            <x-searchable-select
                 name="elimination_id"
-                class="min-w-60 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600"
-            >
-                <option value="">Todas</option>
-                @foreach ($eliminations as $elimination)
-                    <option value="{{ $elimination->id }}" data-tournament="{{ $elimination->tournament_id }}" @selected($eliminationId === $elimination->id)>
-                        {{ $elimination->tournament->name ?? 'Sin torneo' }} · {{ $elimination->name }}
-                    </option>
-                @endforeach
-            </select>
+                id="filter-elimination"
+                :value="$eliminationId ?: ''"
+                :options="$eliminationFilterOptions"
+                placeholder="Buscar eliminatoria..."
+                class="min-w-60"
+            />
         </div>
 
         <div id="filter-matchday-group">
             <label for="filter-matchday" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Jornada</label>
-            <select
-                id="filter-matchday"
+            <x-searchable-select
                 name="matchday_id"
-                class="min-w-60 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600"
-            >
-                <option value="">Todas</option>
-                @foreach ($matchdays as $matchday)
-                    <option
-                        value="{{ $matchday->id }}"
-                        data-tournament="{{ $matchday->elimination?->tournament_id }}"
-                        data-elimination="{{ $matchday->elimination_id }}"
-                        @selected($matchdayId === $matchday->id)
-                    >
-                        {{ $matchday->elimination?->name ?? 'Sin eliminatoria' }} · {{ $matchday->name }}
-                    </option>
-                @endforeach
-            </select>
+                id="filter-matchday"
+                :value="$matchdayId ?: ''"
+                :options="$matchdayFilterOptions"
+                placeholder="Buscar jornada..."
+                class="min-w-60"
+            />
         </div>
 
         <div>
@@ -265,97 +268,114 @@
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', () => {
-    const tournament = document.getElementById('filter-tournament');
-    const elimination = document.getElementById('filter-elimination');
-    const matchday = document.getElementById('filter-matchday');
+    const rootByName = (name) => document.querySelector(`[data-searchable-select][data-searchable-name="${name}"]`);
+    const tournamentRoot = rootByName('tournament_id');
+    const eliminationRoot = rootByName('elimination_id');
+    const matchdayRoot = rootByName('matchday_id');
     const eliminationGroup = document.getElementById('filter-elimination-group');
     const matchdayGroup = document.getElementById('filter-matchday-group');
 
+    if (!tournamentRoot || !eliminationRoot || !matchdayRoot) return;
+
+    const tournament = tournamentRoot.searchableSelect;
+    const elimination = eliminationRoot.searchableSelect;
+    const matchday = matchdayRoot.searchableSelect;
+
     if (!tournament || !elimination || !matchday) return;
 
-    const eliminationOptions = [...elimination.options].slice(1);
-    const matchdayOptions = [...matchday.options].slice(1);
+    const tournamentOptions = [...tournamentRoot.querySelectorAll('[data-searchable-option]')];
+    const eliminationOptions = [...eliminationRoot.querySelectorAll('[data-searchable-option]')];
+    const matchdayOptions = [...matchdayRoot.querySelectorAll('[data-searchable-option]')];
 
-    const selectedOption = (select) => select.options[select.selectedIndex];
+    const labelFor = (options, value) => options.find((option) => option.dataset.value === value)?.textContent.trim() ?? '';
 
-    const eliminationSelected = selectedOption(elimination);
-    const matchdaySelected = selectedOption(matchday);
+    const eliminationSelected = eliminationOptions.find((option) => option.dataset.value === elimination.getValue());
+    const matchdaySelected = matchdayOptions.find((option) => option.dataset.value === matchday.getValue());
 
-    if (!tournament.value && eliminationSelected?.dataset.tournament) {
-        tournament.value = eliminationSelected.dataset.tournament;
+    if (tournament.getValue() === '' && eliminationSelected?.dataset.tournament) {
+        tournament.setValue(eliminationSelected.dataset.tournament, labelFor(tournamentOptions, eliminationSelected.dataset.tournament));
     }
 
-    if (!elimination.value && matchdaySelected?.dataset.elimination) {
-        elimination.value = matchdaySelected.dataset.elimination;
+    if (elimination.getValue() === '' && matchdaySelected?.dataset.elimination) {
+        elimination.setValue(matchdaySelected.dataset.elimination, labelFor(eliminationOptions, matchdaySelected.dataset.elimination));
     }
 
-    if (!tournament.value && matchdaySelected?.dataset.tournament) {
-        tournament.value = matchdaySelected.dataset.tournament;
+    if (tournament.getValue() === '' && matchdaySelected?.dataset.tournament) {
+        tournament.setValue(matchdaySelected.dataset.tournament, labelFor(tournamentOptions, matchdaySelected.dataset.tournament));
     }
 
     function filterEliminations(resetSelection = false) {
-        const tournamentId = tournament.value;
-        let selectedIsVisible = false;
+        const tournamentId = tournament.getValue();
+        let selectedIsAvailable = false;
 
         eliminationOptions.forEach((option) => {
-            const matches = tournamentId === '' || option.dataset.tournament === tournamentId;
-            option.hidden = !matches;
-            option.disabled = !matches;
+            const isAll = option.dataset.value === '';
+            const matches = isAll || tournamentId === '' || option.dataset.tournament === tournamentId;
 
-            if (matches && option.selected) {
-                selectedIsVisible = true;
+            option.dataset.available = matches ? '1' : '0';
+
+            if (option.dataset.value === elimination.getValue() && matches) {
+                selectedIsAvailable = true;
             }
         });
 
-        if (resetSelection && !selectedIsVisible) {
-            elimination.value = '';
+        elimination.refresh();
+
+        if (resetSelection && !selectedIsAvailable) {
+            elimination.reset();
         }
     }
 
     function filterMatchdays(resetSelection = false) {
-        const tournamentId = tournament.value;
-        const eliminationId = elimination.value;
-        let selectedIsVisible = false;
+        const tournamentId = tournament.getValue();
+        const eliminationId = elimination.getValue();
+        let selectedIsAvailable = false;
 
         matchdayOptions.forEach((option) => {
+            const isAll = option.dataset.value === '';
             const matchesTournament = tournamentId === '' || option.dataset.tournament === tournamentId;
             const matchesElimination = eliminationId === '' || option.dataset.elimination === eliminationId;
-            const matches = matchesTournament && matchesElimination;
+            const matches = isAll || (matchesTournament && matchesElimination);
 
-            option.hidden = !matches;
-            option.disabled = !matches;
+            option.dataset.available = matches ? '1' : '0';
 
-            if (matches && option.selected) {
-                selectedIsVisible = true;
+            if (option.dataset.value === matchday.getValue() && matches) {
+                selectedIsAvailable = true;
             }
         });
 
-        if (resetSelection && !selectedIsVisible) {
-            matchday.value = '';
+        matchday.refresh();
+
+        if (resetSelection && !selectedIsAvailable) {
+            matchday.reset();
         }
     }
 
     function updateGroupVisibility() {
-        const tournamentId = tournament.value;
+        const tournamentId = tournament.getValue();
         const hasEliminations = tournamentId === ''
-            || eliminationOptions.some((option) => option.dataset.tournament === tournamentId);
+            || eliminationOptions.some((option) => option.dataset.value !== '' && option.dataset.tournament === tournamentId);
 
         eliminationGroup?.classList.toggle('hidden', !hasEliminations);
         matchdayGroup?.classList.toggle('hidden', !hasEliminations);
 
         if (!hasEliminations) {
-            elimination.value = '';
-            matchday.value = '';
+            elimination.close();
+            matchday.close();
+            elimination.reset();
+            matchday.reset();
         }
     }
 
-    tournament.addEventListener('change', () => {
+    tournamentRoot.querySelector('[data-searchable-value]')?.addEventListener('change', () => {
         filterEliminations(true);
         filterMatchdays(true);
         updateGroupVisibility();
     });
 
-    elimination.addEventListener('change', () => filterMatchdays(true));
+    eliminationRoot.querySelector('[data-searchable-value]')?.addEventListener('change', () => {
+        filterMatchdays(true);
+    });
 
     filterEliminations(true);
     filterMatchdays(true);
