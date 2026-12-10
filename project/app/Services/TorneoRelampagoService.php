@@ -314,7 +314,10 @@ class TorneoRelampagoService
         Carbon $matchDateTime
     ): int {
         $now = now();
-        $hasStatusColumn = Schema::hasTable('eliminations') && Schema::hasColumn('eliminations', 'status');
+        $hasEliminationsTable = Schema::hasTable('eliminations');
+        $hasEliminationStatus = $hasEliminationsTable && Schema::hasColumn('eliminations', 'status');
+        $hasMatchdaysTable = Schema::hasTable('matchdays');
+        $hasMatchdayStatus = $hasMatchdaysTable && Schema::hasColumn('matchdays', 'status');
 
         $elimination = DB::table('eliminations')
             ->where('tournament_id', $tournament->id)
@@ -332,10 +335,12 @@ class TorneoRelampagoService
         if ($elimination) {
             $updateData = [
                 'name'       => $roundName,
+                'start_date' => $matchDateTime->toDateString(),
+                'end_date'   => $matchDateTime->toDateString(),
                 'order'      => $roundNumber,
                 'updated_at' => $now,
             ];
-            if ($hasStatusColumn) {
+            if ($hasEliminationStatus) {
                 $updateData['status'] = 'scheduled';
             }
 
@@ -354,35 +359,59 @@ class TorneoRelampagoService
                 'created_at'    => $now,
                 'updated_at'    => $now,
             ];
-            if ($hasStatusColumn) {
+            if ($hasEliminationStatus) {
                 $insertData['status'] = 'scheduled';
             }
 
             $eliminationId = (int) DB::table('eliminations')->insertGetId($insertData);
         }
 
-        $matchdayId = DB::table('matchdays')
+        // Mantener exactamente una jornada por eliminatoria
+        $existingMatchdays = DB::table('matchdays')
             ->where('elimination_id', $eliminationId)
-            ->where('order', $roundNumber)
-            ->value('id');
+            ->orderBy('id')
+            ->get();
 
-        if (! $matchdayId) {
-            $matchdayInsert = [
-                'elimination_id' => $eliminationId,
-                'name'           => $matchdayName,
-                'date'           => $matchDateTime->toDateString(),
-                'order'          => $roundNumber,
-                'created_at'     => $now,
-                'updated_at'     => $now,
-            ];
-            if (Schema::hasTable('matchdays') && Schema::hasColumn('matchdays', 'status')) {
-                $matchdayInsert['status'] = 'scheduled';
-            }
-
-            $matchdayId = DB::table('matchdays')->insertGetId($matchdayInsert);
+        $matchdayUpdate = [
+            'name'       => $matchdayName,
+            'date'       => $matchDateTime->toDateString(),
+            'order'      => $roundNumber,
+            'updated_at' => $now,
+        ];
+        if ($hasMatchdayStatus) {
+            $matchdayUpdate['status'] = 'scheduled';
         }
 
-        return (int) $matchdayId;
+        if ($existingMatchdays->isNotEmpty()) {
+            $primaryMatchday = $existingMatchdays->first();
+            $matchdayId = (int) $primaryMatchday->id;
+
+            DB::table('matchdays')
+                ->where('id', $matchdayId)
+                ->update($matchdayUpdate);
+
+            $extraIds = $existingMatchdays->slice(1)->pluck('id')->all();
+            if (! empty($extraIds)) {
+                Game::whereIn('matchday_id', $extraIds)->update(['matchday_id' => $matchdayId]);
+                DB::table('matchdays')->whereIn('id', $extraIds)->delete();
+            }
+
+            return $matchdayId;
+        }
+
+        $matchdayInsert = [
+            'elimination_id' => $eliminationId,
+            'name'           => $matchdayName,
+            'date'           => $matchDateTime->toDateString(),
+            'order'          => $roundNumber,
+            'created_at'     => $now,
+            'updated_at'     => $now,
+        ];
+        if ($hasMatchdayStatus) {
+            $matchdayInsert['status'] = 'scheduled';
+        }
+
+        return (int) DB::table('matchdays')->insertGetId($matchdayInsert);
     }
 
     private function marcarEliminatoriaFinalizada(Tournament $tournament, int $roundNumber): void
@@ -413,7 +442,6 @@ class TorneoRelampagoService
                 if ($eliminationIds->isNotEmpty()) {
                     DB::table('matchdays')
                         ->whereIn('elimination_id', $eliminationIds)
-                        ->where('order', $roundNumber)
                         ->update([
                             'status'     => 'finished',
                             'updated_at' => $now,

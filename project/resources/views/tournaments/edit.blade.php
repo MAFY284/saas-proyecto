@@ -2,14 +2,12 @@
 
 @php
     $canWrite = auth()->user()->canAccess('tournaments', true);
+    $status = strtolower((string) ($tournament->status ?? ''));
+    $isLocked = in_array($status, ['active', 'finished', 'finalizado'], true);
 @endphp
 
-@section('title', 'Editar torneo')
-@section('subtitle', 'Torneos')
-@section('module', 'Editar torneo')
-
 @section('actions')
-    @if ($canWrite && ($tournament->status ?? null) !== 'active')
+    @if ($canWrite && ! $isLocked)
         <button
             type="submit"
             form="tournament-form"

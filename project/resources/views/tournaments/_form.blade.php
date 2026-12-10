@@ -335,9 +335,9 @@
             @enderror
         </div>
 
-        <div id="league-teams-and-fields-section" data-format-fields="league knockout cup group_stage relampago" class="col-span-full hidden">
+        <div id="league-teams-and-fields-section" data-format-fields="relampago" class="col-span-full hidden">
             <div class="grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-2">
-                <div id="league-teams-box">
+                <div id="league-teams-box" class="hidden">
                     <label class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Equipos participantes</label>
                     <div class="w-full rounded-lg border border-gray-300 bg-white px-[0.7rem] py-[0.55rem]">
                         <div id="relampago-teams-list" class="space-y-2">
@@ -379,7 +379,7 @@
                     @enderror
                 </div>
 
-                <div id="league-team-fields-box">
+                <div id="league-team-fields-box" class="hidden">
                     <label class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Sedes de equipos</label>
                     <div class="w-full rounded-lg border border-gray-300 bg-white px-[0.7rem] py-[0.55rem]">
                         <div id="team-fields-list" class="space-y-2">
@@ -436,6 +436,8 @@
             const leagueSelect = document.getElementById('league_id');
             const errorBox = document.getElementById('client-form-error');
             const fields = [...document.querySelectorAll('[data-format-fields]')];
+            const relampagoTeamsBox = document.getElementById('league-teams-box');
+            const relampagoFieldsBox = document.getElementById('league-team-fields-box');
             const teamOptions = [...document.querySelectorAll('[data-team-option]')];
             const fieldOptions = [...document.querySelectorAll('[data-field-option]')];
             const noTeamsMsg = document.getElementById('relampago-no-teams');
@@ -447,7 +449,7 @@
             const startDate = document.getElementById('start_date');
             const endDate = document.getElementById('end_date');
             const quadrangularInputs = document.querySelectorAll('[data-quadrangular-required]');
-            const teamSelectorFormats = ['league', 'knockout', 'cup', 'group_stage', 'relampago'];
+            const teamSelectorFormats = ['relampago'];
             const autoTeams = {
                 quadrangular: 4,
             };
@@ -471,7 +473,8 @@
 
             function syncTeamFields() {
                 const currentFormat = formatSelect?.value ?? '';
-                const usesTeamSelector = teamSelectorFormats.includes(currentFormat);
+                const selectedLeague = String(leagueSelect?.value ?? '').trim();
+                const usesTeamSelector = teamSelectorFormats.includes(currentFormat) && selectedLeague !== '';
                 const activeFieldIds = new Set();
 
                 if (usesTeamSelector) {
@@ -519,15 +522,17 @@
 
             function filterTeamsByLeague() {
                 const currentFormat = formatSelect?.value ?? '';
-                const usesTeamSelector = teamSelectorFormats.includes(currentFormat);
                 const selectedLeague = String(leagueSelect?.value ?? '').trim();
-                const hasLeague = usesTeamSelector && selectedLeague !== '';
+                const isRelampagoWithLeague = teamSelectorFormats.includes(currentFormat) && selectedLeague !== '';
                 let visibleCount = 0;
+
+                relampagoTeamsBox?.classList.toggle('hidden', !isRelampagoWithLeague);
+                relampagoFieldsBox?.classList.toggle('hidden', !isRelampagoWithLeague);
 
                 teamOptions.forEach((option) => {
                     const teamLeague = String(option.dataset.leagueId ?? '').trim();
                     const teamField = String(option.dataset.fieldId ?? '').trim();
-                    const matches = hasLeague && teamLeague === selectedLeague && teamField !== '';
+                    const matches = isRelampagoWithLeague && teamLeague === selectedLeague && teamField !== '';
                     const checkbox = option.querySelector('input[type="checkbox"]');
 
                     option.classList.toggle('hidden', !matches);
@@ -677,77 +682,34 @@
             });
             startDate?.addEventListener('change', () => {
                 hideError();
-                updateFormatFields();
+                if (formatSelect?.value === 'quadrangular' && endDate) {
+                    endDate.value = startDate.value;
+                }
             });
 
-            form?.addEventListener('submit', (e) => {
+            form?.addEventListener('submit', (event) => {
                 hideError();
 
-                teamOptions.forEach((option) => {
-                    const checkbox = option.querySelector('input[type="checkbox"]');
-                    if (checkbox && option.classList.contains('hidden')) {
-                        checkbox.disabled = true;
-                    }
-                });
-                fieldOptions.forEach((fieldOpt) => {
-                    const fieldCb = fieldOpt.querySelector('input[type="checkbox"]');
-                    if (fieldCb && fieldOpt.classList.contains('hidden')) {
-                        fieldCb.disabled = true;
-                    }
-                });
+                if (formatSelect?.value === 'relampago') {
+                    const selectedLeague = String(leagueSelect?.value ?? '').trim();
+                    const checkedTeams = [...document.querySelectorAll('[data-team-option] input[type="checkbox"]:checked')];
+                    const expectedTeams = Number(teamsCount?.value ?? 0);
 
-                const formatVal = String(formatSelect?.value ?? '').trim();
-                const teamsCountRaw = String(teamsCount?.value ?? '').trim();
-                const teamsCountVal = Number(teamsCountRaw);
-                const startDateVal = String(startDate?.value ?? '').trim();
-                const endDateVal = String(endDate?.value ?? '').trim();
-                const gameTimeVal = String(gameTimeInput?.value ?? '').trim();
-                const checkedTeams = [...document.querySelectorAll('input[name="team_ids[]"]:checked:not(:disabled)')];
+                    if (!selectedLeague) {
+                        event.preventDefault();
+                        showError('Selecciona una liga para el torneo relámpago.');
+                        return;
+                    }
 
-                if (!teamsCountRaw || !Number.isInteger(teamsCountVal) || teamsCountVal < 2 || teamsCountVal > 128) {
-                    e.preventDefault();
-                    showError('El número de equipos debe ser un entero entre 2 y 128.');
-                    return;
-                }
+                    if (checkedTeams.length === 0) {
+                        event.preventDefault();
+                        showError('Selecciona al menos un equipo participante para el torneo relámpago.');
+                        return;
+                    }
 
-                if (formatVal === 'quadrangular') {
-                    if (!startDateVal || !endDateVal) {
-                        e.preventDefault();
-                        showError('Selecciona las fechas de inicio y fin para el cuadrangular.');
-                        return;
-                    }
-                    if (endDateVal !== startDateVal) {
-                        e.preventDefault();
-                        showError('En un torneo cuadrangular, la fecha de fin debe ser el mismo día que la fecha de inicio.');
-                        return;
-                    }
-                } else {
-                    if (!startDateVal || !endDateVal) {
-                        e.preventDefault();
-                        showError('Selecciona la fecha de inicio y la fecha de fin.');
-                        return;
-                    }
-                    if (endDateVal < startDateVal) {
-                        e.preventDefault();
-                        showError('La fecha de fin debe ser igual o posterior a la de inicio.');
-                        return;
-                    }
-                }
-
-                if (formatVal === 'relampago') {
-                    if (!gameTimeVal) {
-                        e.preventDefault();
-                        showError('Selecciona la hora de juego para el Torneo Relámpago.');
-                        return;
-                    }
-                    if (checkedTeams.length < 2) {
-                        e.preventDefault();
-                        showError('Selecciona al menos 2 equipos participantes para el Torneo Relámpago.');
-                        return;
-                    }
-                    if (checkedTeams.length !== teamsCountVal) {
-                        e.preventDefault();
-                        showError('El número de equipos (' + teamsCountVal + ') debe coincidir con los equipos seleccionados (' + checkedTeams.length + ').');
+                    if (expectedTeams > 0 && checkedTeams.length !== expectedTeams) {
+                        event.preventDefault();
+                        showError(`Debes seleccionar exactamente ${expectedTeams} equipos participantes.`);
                     }
                 }
             });
@@ -756,7 +718,7 @@
         };
 
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initTournamentLeagueFilter);
+            document.addEventListener('DOMContentLoaded', initTournamentLeagueFilter, { once: true });
         } else {
             initTournamentLeagueFilter();
         }
