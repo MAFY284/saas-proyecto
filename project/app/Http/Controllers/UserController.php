@@ -14,7 +14,10 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class UserController extends Controller
 {
@@ -177,30 +180,47 @@ class UserController extends Controller
 
     private function saveUser(Request $request, User $user, array $data): void
     {
-        DB::transaction(function () use ($request, $user, $data) {
-            $this->fillUser($user, $data);
+        $previousAvatar = $user->avatar;
+        $this->fillUser($user, $data);
 
-            if ($request->hasFile('avatar')) {
-                $user->updateAvatar($request->file('avatar'));
+        if ($request->hasFile('avatar')) {
+            $user->updateAvatar($request->file('avatar'));
+        } elseif ($request->boolean('remove_avatar')) {
+            $user->avatar = null;
+        }
+
+        $avatarChanged = $previousAvatar !== $user->avatar;
+
+        try {
+            DB::transaction(function () use ($request, $user, $data) {
+                $user->save();
+
+                if (! $request->user()->isAdmin()) {
+                    return;
+                }
+
+                $participantIds = $data['is_admin']
+                    ? []
+                    : array_values($data['participant_role_ids'] ?? $user->participantRoles()->modelKeys());
+                $roleIds = $participantIds;
+
+                if ($data['is_admin']) {
+                    array_unshift($roleIds, $this->ensureAdminRole()->id);
+                }
+
+                $this->syncUserRole($user, $roleIds, $participantIds, $data['is_admin']);
+            });
+        } catch (Throwable $exception) {
+            if ($avatarChanged) {
+                $user->deleteAvatarFile();
             }
 
-            $user->save();
+            throw $exception;
+        }
 
-            if (! $request->user()->isAdmin()) {
-                return;
-            }
-
-            $participantIds = $data['is_admin']
-                ? []
-                : array_values($data['participant_role_ids'] ?? $user->participantRoles()->modelKeys());
-            $roleIds = $participantIds;
-
-            if ($data['is_admin']) {
-                array_unshift($roleIds, $this->ensureAdminRole()->id);
-            }
-
-            $this->syncUserRole($user, $roleIds, $participantIds, $data['is_admin']);
-        });
+        if ($avatarChanged && $previousAvatar) {
+            Storage::disk('public')->delete($previousAvatar);
+        }
     }
 
     /**
@@ -362,6 +382,7 @@ class UserController extends Controller
             ],
             'password' => [$user ? 'nullable' : 'required', Rule::prohibitedIf($managesOtherUser), 'string', 'min:8'],
             'avatar' => ['nullable', 'image', 'max:2048'],
+            'remove_avatar' => ['sometimes', 'boolean'],
         ], array_merge(EmailValidation::messages(), [
             'language_id.required' => 'El idioma es obligatorio.',
             'language_id.exists' => 'El idioma no es válido.',
@@ -385,11 +406,18 @@ class UserController extends Controller
         ]));
 
         if ($canManageRoles) {
-            $data['is_admin'] = $user?->isBootstrapAdmin()
-                || (bool) ($data['is_admin'] ?? $user?->isAdmin());
+            $isBootstrapAdmin = $user?->isBootstrapAdmin() ?? false;
+            $currentAdmin = $user?->isAdmin() ?? false;
+            $data['is_admin'] = $isBootstrapAdmin || (bool) ($data['is_admin'] ?? $currentAdmin);
 
-            if ($user?->isBootstrapAdmin()) {
+            if ($isBootstrapAdmin) {
                 $data['is_active'] = true;
+            }
+
+            if (! $data['is_active'] && $data['is_admin'] !== $currentAdmin) {
+                throw ValidationException::withMessages([
+                    'is_admin' => 'Activa al usuario para cambiar su rol de administrador.',
+                ]);
             }
 
             if (isset($data['participant_types_present'])) {

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -50,6 +51,12 @@ class Team extends Model
     public function league(): BelongsTo
     {
         return $this->belongsTo(League::class);
+    }
+
+    public function scopeAvailableForMatch(Builder $query): Builder
+    {
+        return $query->where('is_active', true)
+            ->where(fn (Builder $query) => $query->whereNull('league_id')->orWhereHas('league', fn (Builder $league) => $league->assignable()));
     }
 
     /**

@@ -7,7 +7,9 @@
 @php
     $fieldClass = 'w-full rounded-lg border border-gray-300 bg-white px-[0.7rem] py-[0.55rem] font-sans focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600';
     $isAdministrator = auth()->user()->isAdmin();
-    $adminSelected = $user->isBootstrapAdmin() || (string) old('is_admin', (int) $isAdmin) === '1';
+    $isBootstrapAdmin = $user->isBootstrapAdmin();
+    $activeSelected = $isBootstrapAdmin || (string) old('is_active', $user->exists ? (int) $user->is_active : 1) === '1';
+    $adminSelected = $isBootstrapAdmin || ($activeSelected ? (string) old('is_admin', (int) $isAdmin) === '1' : $isAdmin);
     $checkboxClass = 'flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-gray-300 bg-white px-3 py-2 text-[0.9rem] font-semibold text-gray-700';
     $checkboxInputClass = 'h-4 w-4 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500';
 @endphp
@@ -187,7 +189,7 @@
 
     <div class="grid grid-cols-1 gap-3 md:col-span-2 sm:grid-cols-2 xl:col-span-3">
         <div>
-            <input type="hidden" name="is_active" value="0">
+            <input type="hidden" name="is_active" value="{{ $isBootstrapAdmin ? 1 : 0 }}">
             <label for="is_active" class="{{ $checkboxClass }}">
                 <input
                     id="is_active"
@@ -195,10 +197,14 @@
                     type="checkbox"
                     value="1"
                     class="{{ $checkboxInputClass }}"
-                    @checked((string) old('is_active', $user->exists ? (int) $user->is_active : 1) === '1')
+                    @checked($activeSelected)
+                    @disabled($isBootstrapAdmin)
                 >
                 Usuario activo
             </label>
+            @if ($isBootstrapAdmin)
+                <p class="mt-1.5 text-xs text-gray-600">La cuenta de administrador principal debe permanecer activa.</p>
+            @endif
             @error('is_active')
                 <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
             @enderror
@@ -206,19 +212,24 @@
 
         @if ($isAdministrator)
             <div>
-                <input type="hidden" name="is_admin" value="0">
+                <input id="is_admin_default" type="hidden" name="is_admin" value="0" @disabled(! $activeSelected)>
                 <label for="is_admin" class="{{ $checkboxClass }}">
                     <input
                         id="is_admin"
                         name="is_admin"
                         type="checkbox"
                         value="1"
+                        data-original-admin="{{ (int) $isAdmin }}"
+                        data-bootstrap-admin="{{ (int) $isBootstrapAdmin }}"
                         class="{{ $checkboxInputClass }}"
                         @checked($adminSelected)
-                        @disabled($user->isBootstrapAdmin())
+                        @disabled($isBootstrapAdmin || ! $activeSelected)
                     >
                     Es administrador (acceso total)
                 </label>
+                <p id="admin-active-help" class="mt-1.5 text-xs text-gray-600" @if ($activeSelected) hidden @endif>
+                    Activa al usuario para cambiar su rol de administrador.
+                </p>
                 @error('is_admin')
                     <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
                 @enderror
@@ -226,47 +237,34 @@
         @endif
     </div>
 
-    <div class="md:col-span-2 xl:col-span-3">
-        <p class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Imagen de perfil</p>
-        <p class="mb-3 text-xs text-gray-500">Arrastra una imagen al recuadro o haz clic para seleccionarla. JPG, PNG o WEBP. Máximo 2 MB.</p>
-        <div data-image-slots>
-            <label
-                class="image-slot image-slot--avatar {{ $user->avatarUrl() ? 'has-image' : '' }}"
-                data-image-slot
-                data-slot-index="0"
-            >
-                <span class="image-slot__label">Foto</span>
-                <img
-                    class="image-slot__preview {{ $user->avatarUrl() ? '' : 'hidden' }}"
-                    src="{{ $user->avatarUrl() }}"
-                    alt=""
-                >
-                <span class="image-slot__placeholder {{ $user->avatarUrl() ? 'hidden' : '' }}">
-                    Arrastra o haz clic
-                </span>
-                <input
-                    id="avatar"
-                    class="sr-only"
-                    type="file"
-                    name="avatar"
-                    accept="image/*"
-                >
-            </label>
-        </div>
-        @error('avatar')
-            <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
-        @enderror
-    </div>
+    <x-photo-upload
+        name="avatar"
+        label="Imagen de perfil"
+        :max-mb="2"
+        :url="$user->avatarUrl()"
+        :remove-name="$user->exists ? 'remove_avatar' : null"
+    />
 </div>
 
 @if ($isAdministrator)
     <script>
         {
             const adminCheckbox = document.getElementById('is_admin');
+            const activeCheckbox = document.getElementById('is_active');
+            const adminDefault = document.getElementById('is_admin_default');
+            const adminHelp = document.getElementById('admin-active-help');
             const participantFields = document.getElementById('participant-types-fields');
             const participantDropdown = participantFields.querySelector('details');
 
-            const updateParticipantFields = () => {
+            const updateRoleFields = () => {
+                adminCheckbox.disabled = !activeCheckbox.checked || adminCheckbox.dataset.bootstrapAdmin === '1';
+                adminDefault.disabled = !activeCheckbox.checked;
+                adminHelp.hidden = activeCheckbox.checked;
+
+                if (!activeCheckbox.checked) {
+                    adminCheckbox.checked = adminCheckbox.dataset.originalAdmin === '1';
+                }
+
                 participantFields.disabled = adminCheckbox.checked;
 
                 if (participantDropdown) {
@@ -278,9 +276,10 @@
                 }
             };
 
-            adminCheckbox.addEventListener('change', updateParticipantFields);
-            window.addEventListener('pageshow', updateParticipantFields);
-            updateParticipantFields();
+            adminCheckbox.addEventListener('change', updateRoleFields);
+            activeCheckbox.addEventListener('change', updateRoleFields);
+            window.addEventListener('pageshow', updateRoleFields);
+            updateRoleFields();
         }
     </script>
 @endif

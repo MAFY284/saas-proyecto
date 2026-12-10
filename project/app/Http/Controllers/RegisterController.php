@@ -43,6 +43,7 @@ class RegisterController extends Controller
         );
 
         $data['language_id'] = $language->id;
+        $data['is_active'] = true;
 
         $user = User::create($data);
 

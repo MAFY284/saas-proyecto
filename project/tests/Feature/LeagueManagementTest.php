@@ -174,7 +174,11 @@ class LeagueManagementTest extends TestCase
         $league = League::query()->where('name', 'Liga con Logo')->first();
         $this->assertNotNull($league);
         $this->assertNotNull($league->logo_url);
+        $this->assertStringStartsWith('img/ligas/', $league->logo_url);
         Storage::disk('public')->assertExists($league->logo_url);
+        $this->get(route('leagues.index'))
+            ->assertOk()
+            ->assertSee('/storage/'.$league->logo_url);
     }
 
     private function createAuthenticatedUser(): User

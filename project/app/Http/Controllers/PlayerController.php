@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Player;
 use App\Models\PersonData;
 use App\Models\Team;
+use App\Support\ImageUpload;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -88,7 +89,7 @@ class PlayerController extends Controller
 
         try {
             if ($request->hasFile('photo')) {
-                $photoPath = $request->file('photo')->store('players', 'public');
+                $photoPath = ImageUpload::store($request->file('photo'), 'jugadores');
             }
 
             DB::transaction(function () use ($data, $photoPath) {
@@ -233,7 +234,7 @@ class PlayerController extends Controller
 
         try {
             if ($request->hasFile('photo')) {
-                $newPhotoPath = $request->file('photo')->store('players', 'public');
+                $newPhotoPath = ImageUpload::store($request->file('photo'), 'jugadores');
             }
 
             DB::transaction(function () use ($player, $data, $newPhotoPath, $removePhoto) {

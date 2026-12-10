@@ -81,70 +81,13 @@
         @error('jersey_number') <span class="text-xs text-red-700">{{ $message }}</span> @enderror
     </div>
 
-    {{-- Fotografía: avatar circular, vista previa y opción de quitarla sin borrar al jugador. --}}
-    <div>
-        <label for="photo" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">
-            Fotografía del jugador
-        </label>
-
-        <div class="flex items-center gap-4">
-            <div
-                class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-gray-200 bg-gray-100"
-                style="width: 80px; height: 80px; min-width: 80px; flex: 0 0 80px; overflow: hidden; border-radius: 50%; display: flex; align-items: center; justify-content: center;"
-            >
-                <img
-                    id="player-photo-preview"
-                    @if ($currentPhotoUrl)
-                        src="{{ $currentPhotoUrl }}"
-                    @endif
-                    data-original-url="{{ $currentPhotoUrl ?? '' }}"
-                    alt="Fotografía del jugador"
-                    width="80"
-                    height="80"
-                    class="h-full w-full object-cover {{ $currentPhotoUrl ? '' : 'hidden' }}"
-                    style="display: {{ $currentPhotoUrl ? 'block' : 'none' }}; width: 80px; height: 80px; max-width: 80px; max-height: 80px; object-fit: cover; border-radius: 50%;"
-                >
-                <div
-                    id="player-photo-placeholder"
-                    class="flex h-full w-full items-center justify-center text-gray-400 {{ $currentPhotoUrl ? 'hidden' : '' }}"
-                    style="display: {{ $currentPhotoUrl ? 'none' : 'flex' }}; width: 80px; height: 80px; border-radius: 50%; align-items: center; justify-content: center;"
-                    aria-hidden="true"
-                >
-                    <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#9ca3af" stroke-width="1.5" class="h-10 w-10">
-                        <circle cx="12" cy="8" r="4"></circle>
-                        <path stroke-linecap="round" d="M4.5 21a7.5 7.5 0 0 1 15 0"></path>
-                    </svg>
-                </div>
-            </div>
-
-            <div class="min-w-0 flex-1">
-                <input
-                    id="photo"
-                    name="photo"
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.webp,.gif,.bmp"
-                    class="{{ $fieldClass }} text-sm"
-                >
-                <div class="mt-2 flex flex-wrap items-center gap-3">
-                    <button
-                        id="player-photo-clear"
-                        type="button"
-                        class="text-sm font-medium text-red-600 hover:text-red-800 {{ $currentPhotoUrl ? '' : 'hidden' }}"
-                    >
-                        Quitar fotografía
-                    </button>
-                    <span class="text-xs text-gray-500">Máximo 5 MB · JPG, PNG, WEBP, GIF o BMP</span>
-                </div>
-                @if ($editing)
-                    <input id="remove-photo" type="hidden" name="remove_photo" value="0">
-                    <p class="mt-1 text-xs text-gray-500">Puedes mantener la foto, cambiarla o quitarla.</p>
-                @endif
-            </div>
-        </div>
-
-        @error('photo') <span class="mt-1 block text-xs text-red-700">{{ $message }}</span> @enderror
-        @error('remove_photo') <span class="mt-1 block text-xs text-red-700">{{ $message }}</span> @enderror
-    </div>
+    <x-photo-upload
+        name="photo"
+        label="Fotografía del jugador"
+        :max-mb="5"
+        :url="$currentPhotoUrl"
+        :remove-name="$editing ? 'remove_photo' : null"
+    />
 
     <div>
         <label for="captain" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Capitán</label>
@@ -168,79 +111,6 @@ document.addEventListener('DOMContentLoaded', function () {
             input.value = input.value.replace(/[^\p{L} ]/gu, '');
         });
     });
-
-    const fileInput = document.getElementById('photo');
-    const preview = document.getElementById('player-photo-preview');
-    const placeholder = document.getElementById('player-photo-placeholder');
-    const clearButton = document.getElementById('player-photo-clear');
-    const removeInput = document.getElementById('remove-photo');
-    if (!fileInput || !preview || !placeholder || !clearButton) return;
-
-    const originalUrl = preview.dataset.originalUrl || '';
-    let objectUrl = null;
-
-    function releasePreview() {
-        if (objectUrl) {
-            URL.revokeObjectURL(objectUrl);
-            objectUrl = null;
-        }
-    }
-
-    function showPreview(url) {
-        if (url) {
-            preview.src = url;
-            preview.classList.remove('hidden');
-            preview.style.display = 'block';
-            placeholder.classList.add('hidden');
-            placeholder.style.display = 'none';
-        } else {
-            preview.removeAttribute('src');
-            preview.classList.add('hidden');
-            preview.style.display = 'none';
-            placeholder.classList.remove('hidden');
-            placeholder.style.display = 'flex';
-        }
-    }
-
-    function updateClearButton() {
-        const hasNewFile = fileInput.files && fileInput.files.length > 0;
-        const removingOld = removeInput && removeInput.value === '1';
-
-        clearButton.classList.toggle('hidden', !hasNewFile && !originalUrl);
-        clearButton.textContent = hasNewFile
-            ? 'Quitar selección'
-            : removingOld ? 'Deshacer eliminación' : 'Eliminar foto actual';
-    }
-
-    fileInput.addEventListener('change', function () {
-        releasePreview();
-        const file = fileInput.files?.[0];
-        if (file) {
-            if (removeInput) removeInput.value = '0';
-            objectUrl = URL.createObjectURL(file);
-            showPreview(objectUrl);
-        } else {
-            showPreview(removeInput?.value === '1' ? '' : originalUrl);
-        }
-        updateClearButton();
-    });
-
-    clearButton.addEventListener('click', function () {
-        const hasNewFile = fileInput.files && fileInput.files.length > 0;
-        if (hasNewFile) {
-            fileInput.value = '';
-            releasePreview();
-            showPreview(removeInput?.value === '1' ? '' : originalUrl);
-        } else if (originalUrl && removeInput) {
-            removeInput.value = removeInput.value === '1' ? '0' : '1';
-            showPreview(removeInput.value === '1' ? '' : originalUrl);
-        }
-        updateClearButton();
-    });
-
-    // Evita conservar referencias temporales después de salir de la página.
-    window.addEventListener('pagehide', releasePreview);
-    updateClearButton();
 });
 </script>
 @endpush

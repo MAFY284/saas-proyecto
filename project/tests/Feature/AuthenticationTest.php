@@ -37,6 +37,40 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_una_cuenta_inactiva_no_puede_iniciar_sesion_hasta_reactivarse(): void
+    {
+        $user = User::factory()->create(['is_active' => false]);
+        $credentials = [
+            'email' => $user->email,
+            'password' => 'password',
+            'remember' => true,
+        ];
+
+        $this->from('/login')
+            ->post('/login', $credentials)
+            ->assertRedirect('/login')
+            ->assertSessionHasErrors(['email' => 'Credenciales incorrectas.']);
+
+        $this->assertGuest();
+
+        $user->update(['is_active' => true]);
+
+        $this->post('/login', $credentials)->assertRedirect(route('home'));
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_desactivar_la_cuenta_cierra_la_sesion_en_la_siguiente_peticion(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->get(route('teams.index'))->assertOk();
+
+        $user->update(['is_active' => false]);
+
+        $this->get(route('teams.index'))->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
     public function test_cerrar_sesion_vuelve_al_mensaje_de_invitado(): void
     {
         $user = User::factory()->create();
@@ -67,6 +101,7 @@ class AuthenticationTest extends TestCase
             'first_name' => 'Ana',
             'last_name' => 'Ruiz',
             'email' => 'ana@example.com',
+            'is_active' => true,
         ]);
     }
 

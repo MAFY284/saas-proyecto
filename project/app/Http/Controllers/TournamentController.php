@@ -20,11 +20,11 @@ class TournamentController extends Controller
 
     public function create()
     {
-        $leagues = League::all();
+        $leagues = League::query()->assignable()->orderBy('name')->get();
         $statuses = Tournament::STATUSES;
         $formats = Tournament::FORMATS;
 
-        $teams = Team::where('is_active', true)
+        $teams = Team::query()->availableForMatch()
         ->orderBy('name')
         ->get();
 
@@ -59,7 +59,9 @@ class TournamentController extends Controller
                     'required',
                     'integer',
                     'distinct',
-                    Rule::exists('teams', 'id')->where('is_active', true),
+                    Rule::exists('teams', 'id')->where(
+                        fn ($query) => $query->whereIn('id', Team::query()->availableForMatch()->select('id'))
+                    ),
                 ],
                 'field_id' => [
                     'required',
@@ -122,7 +124,7 @@ class TournamentController extends Controller
 
     public function edit(Tournament $tournament)
     {
-        $leagues = League::all();
+        $leagues = League::query()->assignable($tournament->league_id)->orderBy('name')->get();
         $statuses = Tournament::STATUSES;
         $formats = Tournament::FORMATS;
 
@@ -131,7 +133,7 @@ class TournamentController extends Controller
 
     public function update(Request $request, Tournament $tournament)
     {
-        $data = $this->validatedData($request);
+        $data = $this->validatedData($request, $tournament);
         $isQuadrangular = $tournament->isQuadrangular();
 
         if ($isQuadrangular !== ($data['format'] === 'quadrangular')) {
@@ -159,10 +161,16 @@ class TournamentController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function validatedData(Request $request): array
+    private function validatedData(Request $request, ?Tournament $tournament = null): array
     {
         return $request->validate([
-            'league_id' => ['required', 'exists:leagues,id'],
+            'league_id' => [
+                'required',
+                'integer',
+                Rule::exists('leagues', 'id')->where(
+                    fn ($query) => $query->whereIn('id', League::query()->assignable($tournament?->league_id)->select('id'))
+                ),
+            ],
             'name' => ['required', 'string', 'max:255'],
             'season' => ['nullable', 'string', 'max:50'],
             'start_date' => ['nullable', 'date'],
@@ -176,7 +184,7 @@ class TournamentController extends Controller
             'status' => ['required', Rule::in(array_keys(Tournament::STATUSES))],
         ], [
             'league_id.required' => 'La liga es obligatoria.',
-            'league_id.exists' => 'La liga no es válida.',
+            'league_id.exists' => 'La liga seleccionada no es válida o está inactiva.',
             'name.required' => 'El nombre del torneo es obligatorio.',
             'format.required' => 'El tipo de torneo es obligatorio.',
             'format.in' => 'El tipo de torneo no es válido.',

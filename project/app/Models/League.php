@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Support\ImageUpload;
 use Database\Factories\LeagueFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -63,6 +65,17 @@ class League extends Model
         return $this->hasMany(Tournament::class);
     }
 
+    public function scopeAssignable(Builder $query, ?int $currentLeagueId = null): Builder
+    {
+        return $query->where(function (Builder $query) use ($currentLeagueId): void {
+            $query->where('is_active', true);
+
+            if ($currentLeagueId !== null) {
+                $query->orWhereKey($currentLeagueId);
+            }
+        });
+    }
+
     public function initials(): string
     {
         $source = $this->short_name ?: $this->name;
@@ -91,8 +104,9 @@ class League extends Model
 
     public function updateLogo(UploadedFile $file): void
     {
+        $path = ImageUpload::store($file, 'ligas');
         $this->deleteLogoFile();
-        $this->logo_url = $file->store('leagues', 'public');
+        $this->logo_url = $path;
     }
 
     public function deleteLogoFile(): void
