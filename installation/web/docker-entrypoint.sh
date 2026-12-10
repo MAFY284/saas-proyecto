@@ -87,6 +87,10 @@ if [ -f "$APP_DIR/.env" ]; then
     || echo "[entrypoint] migrate skipped"
 
   gosu www-data php artisan config:clear || true
+
+  if [ ! -e public/storage ] && [ ! -L public/storage ]; then
+    ln -s ../storage/app/public public/storage
+  fi
 fi
 
 if [ -f "$APP_DIR/package.json" ]; then

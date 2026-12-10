@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\League;
 use App\Models\Team;
 use App\Rules\ValidMexicanPhone;
+use App\Support\ImageUpload;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class TeamController extends Controller
 {
@@ -54,7 +57,7 @@ class TeamController extends Controller
     public function create()
     {
         $localities = DB::table('localities')->orderBy('name', 'asc')->get();
-        $leagues = DB::table('leagues')->orderBy('name', 'asc')->get();
+        $leagues = League::query()->assignable()->orderBy('name')->get();
         $fields = DB::table('fields')->orderBy('name', 'asc')->get();
 
         return view('teams.create', compact('localities', 'leagues', 'fields'));
@@ -68,7 +71,7 @@ class TeamController extends Controller
         $request->validate([
             'name'          => 'required|string|max:255|unique:teams,name',
             'locality_id'   => 'required|exists:localities,id',
-            'league_id'     => 'nullable|exists:leagues,id',
+            'league_id'     => ['nullable', 'integer', Rule::exists('leagues', 'id')->where('is_active', true)],
             'field_id'      => 'nullable|exists:fields,id',
             'short_name'    => 'nullable|string|max:50',
             'contact_email' => 'nullable|email|max:255',
@@ -80,7 +83,7 @@ class TeamController extends Controller
             'name.unique'           => 'Ya existe un equipo registrado con este nombre.',
             'locality_id.required'  => 'Debes seleccionar una localidad.',
             'locality_id.exists'    => 'La localidad seleccionada no es válida.',
-            'league_id.exists'      => 'La liga seleccionada no es válida.',
+            'league_id.exists'      => 'La liga seleccionada no es válida o está inactiva.',
             'field_id.exists'       => 'La sede o cancha seleccionada no es válida.',
             'contact_email.email'   => 'El formato del correo electrónico no es válido.',
             'logo_url.image'        => 'El archivo seleccionado debe ser una imagen.',
@@ -90,7 +93,7 @@ class TeamController extends Controller
 
         $logoPath = null;
         if ($request->hasFile('logo_url')) {
-            $logoPath = $request->file('logo_url')->store('images/teams', 'public');
+            $logoPath = ImageUpload::store($request->file('logo_url'), 'equipos');
         }
 
         Team::create([
@@ -115,7 +118,7 @@ class TeamController extends Controller
     public function edit(Team $team)
     {
         $localities = DB::table('localities')->orderBy('name', 'asc')->get();
-        $leagues = DB::table('leagues')->orderBy('name', 'asc')->get();
+        $leagues = League::query()->assignable($team->league_id)->orderBy('name')->get();
         $fields = DB::table('fields')->orderBy('name', 'asc')->get();
 
         return view('teams.edit', compact('team', 'localities', 'leagues', 'fields'));
@@ -147,7 +150,13 @@ class TeamController extends Controller
         $request->validate([
             'name'          => 'required|string|max:255|unique:teams,name,' . $team->id,
             'locality_id'   => 'required|exists:localities,id',
-            'league_id'     => 'nullable|exists:leagues,id',
+            'league_id'     => [
+                'nullable',
+                'integer',
+                Rule::exists('leagues', 'id')->where(
+                    fn ($query) => $query->whereIn('id', League::query()->assignable($team->league_id)->select('id'))
+                ),
+            ],
             'field_id'      => 'nullable|exists:fields,id',
             'short_name'    => 'nullable|string|max:50',
             'contact_email' => 'nullable|email|max:255',
@@ -159,7 +168,7 @@ class TeamController extends Controller
             'name.unique'           => 'Ya existe un equipo registrado con este nombre.',
             'locality_id.required'  => 'Debes seleccionar una localidad.',
             'locality_id.exists'    => 'La localidad seleccionada no es válida.',
-            'league_id.exists'      => 'La liga seleccionada no es válida.',
+            'league_id.exists'      => 'La liga seleccionada no es válida o está inactiva.',
             'field_id.exists'       => 'La sede o cancha seleccionada no es válida.',
             'contact_email.email'   => 'El formato del correo electrónico no es válido.',
             'logo_url.image'        => 'El archivo seleccionado debe ser una imagen.',
@@ -169,10 +178,10 @@ class TeamController extends Controller
 
         $logoPath = $team->logo_url;
         if ($request->hasFile('logo_url')) {
+            $logoPath = ImageUpload::store($request->file('logo_url'), 'equipos');
             if ($team->logo_url && Storage::disk('public')->exists($team->logo_url)) {
                 Storage::disk('public')->delete($team->logo_url);
             }
-            $logoPath = $request->file('logo_url')->store('images/teams', 'public');
         }
 
         $team->update([

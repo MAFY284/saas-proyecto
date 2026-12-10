@@ -88,7 +88,8 @@ class ModuleAccessTest extends TestCase
 
         $role->update(['is_active' => true]);
         $user->update(['is_active' => false]);
-        $this->get(route('leagues.index'))->assertForbidden();
+        $this->get(route('leagues.index'))->assertRedirect(route('login'));
+        $this->assertGuest();
     }
 
     public function test_participant_matrix_changes_apply_to_an_existing_user(): void

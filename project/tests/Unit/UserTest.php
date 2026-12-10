@@ -58,7 +58,7 @@ class UserTest extends TestCase
         $this->assertNull((new User)->avatarUrl());
     }
 
-    public function test_actualizar_el_avatar_reemplaza_el_archivo_anterior(): void
+    public function test_actualizar_el_avatar_guarda_el_nuevo_archivo_sin_borrar_el_anterior(): void
     {
         Storage::fake('public');
         Storage::disk('public')->put('avatars/old.png', 'anterior');
@@ -66,7 +66,8 @@ class UserTest extends TestCase
         $user = new User(['avatar' => 'avatars/old.png']);
         $user->updateAvatar(UploadedFile::fake()->image('foto.jpg'));
 
-        Storage::disk('public')->assertMissing('avatars/old.png');
+        Storage::disk('public')->assertExists('avatars/old.png');
+        $this->assertStringStartsWith('img/usuarios/', $user->avatar);
         Storage::disk('public')->assertExists($user->avatar);
         $this->assertNotNull($user->avatarUrl());
     }

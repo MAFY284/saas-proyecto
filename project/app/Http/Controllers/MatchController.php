@@ -8,6 +8,7 @@ use App\Models\Game;
 use App\Models\Matchday;
 use App\Models\Team;
 use App\Models\Tournament;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -131,9 +132,8 @@ class MatchController extends Controller
     public function store(Request $request)
     {
         $data = $this->validatedData($request);
-        $data = $this->resolveNames($data);
 
-        Game::query()->create($data);
+        DB::transaction(fn () => Game::query()->create($this->resolveNames($data)));
 
         return redirect()
             ->route('matches.index')
@@ -151,7 +151,7 @@ class MatchController extends Controller
         return view('matches.edit', [
             'game' => $game,
             'quadrangularStage' => $quadrangularStage,
-            ...$this->formOptions(),
+            ...$this->formOptions($game),
         ]);
     }
 
@@ -189,13 +189,13 @@ class MatchController extends Controller
                         }
 
                         $team = Team::query()
-                            ->where('is_active', true)
+                            ->availableForMatch()
                             ->where('name', $data[$nameField])
                             ->first();
 
                         if (!$team || $tournament->teams()->whereKey($team->id)->exists()) {
                             throw ValidationException::withMessages([
-                                $nameField => 'Selecciona un equipo activo que aún no esté inscrito en este cuadrangular.',
+                                $nameField => 'Selecciona un equipo disponible que aún no esté inscrito en este cuadrangular.',
                             ]);
                         }
 
@@ -375,13 +375,27 @@ class MatchController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function formOptions(): array
+    private function formOptions(?Game $game = null): array
     {
         return [
-            'tournaments' => Tournament::query()->orderBy('name')->get(),
-            'teamOptions' => Team::query()->where('is_active', true)->orderBy('name')->get(),
+            'tournaments' => $this->assignableTournaments($game)->orderBy('name')->get(),
+            'teamOptions' => Team::query()->availableForMatch()->orderBy('name')->get(),
             'fieldOptions' => Field::query()->orderBy('name')->get(),
         ];
+    }
+
+    /**
+     * @return Builder<Tournament>
+     */
+    private function assignableTournaments(?Game $game): Builder
+    {
+        return Tournament::query()->where(function (Builder $query) use ($game): void {
+            $query->whereHas('league', fn (Builder $league) => $league->assignable());
+
+            if ($game !== null) {
+                $query->orWhereKey($game->tournament_id);
+            }
+        });
     }
 
     /**
@@ -423,6 +437,7 @@ class MatchController extends Controller
         $name = trim($name);
 
         $team = Team::query()
+            ->with('league')
             ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
             ->first();
 
@@ -430,6 +445,12 @@ class MatchController extends Controller
             if (! $team->is_active && $team->id !== $currentTeamId) {
                 throw ValidationException::withMessages([
                     $field => "El equipo {$team->name} está inactivo.",
+                ]);
+            }
+
+            if ($team->league && ! $team->league->is_active && $team->id !== $currentTeamId) {
+                throw ValidationException::withMessages([
+                    $field => "La liga del equipo {$team->name} está inactiva.",
                 ]);
             }
 
@@ -492,7 +513,13 @@ class MatchController extends Controller
     private function validatedData(Request $request, ?Game $game = null): array
     {
         $data = $request->validate([
-            'tournament_id' => ['required', 'integer', 'exists:tournaments,id'],
+            'tournament_id' => [
+                'required',
+                'integer',
+                Rule::exists('tournaments', 'id')->where(
+                    fn ($query) => $query->whereIn('id', $this->assignableTournaments($game)->select('id'))
+                ),
+            ],
             'local_team_name' => ['required', 'string', 'max:255'],
             'visitor_team_name' => ['required', 'string', 'max:255', 'different:local_team_name'],
             'field_name' => ['required', 'string', 'max:255'],
@@ -504,7 +531,7 @@ class MatchController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ], [
             'tournament_id.required' => 'El torneo es obligatorio.',
-            'tournament_id.exists' => 'El torneo no es válido.',
+            'tournament_id.exists' => 'El torneo seleccionado no es válido o pertenece a una liga inactiva.',
             'local_team_name.required' => 'El equipo local es obligatorio.',
             'local_team_name.max' => 'El nombre del equipo local no puede superar 255 caracteres.',
             'visitor_team_name.required' => 'El equipo visitante es obligatorio.',

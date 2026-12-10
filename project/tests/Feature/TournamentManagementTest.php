@@ -75,6 +75,7 @@ class TournamentManagementTest extends TestCase
         ]);
 
         $this->actingAs($user)
+            ->from(route('tournaments.edit', $tournament))
             ->put(route('tournaments.update', $tournament), [
                 'league_id' => $league->id,
                 'name' => 'Torneo Editado',
@@ -83,11 +84,23 @@ class TournamentManagementTest extends TestCase
                 'has_return_leg' => '0',
                 'status' => 'active',
             ])
+            ->assertRedirect(route('tournaments.edit', $tournament))
+            ->assertSessionHasErrors('format');
+
+        $this
+            ->put(route('tournaments.update', $tournament), [
+                'league_id' => $league->id,
+                'name' => 'Torneo Editado',
+                'format' => 'knockout',
+                'teams_count' => 4,
+                'has_return_leg' => '0',
+                'status' => 'active',
+            ])
             ->assertRedirect(route('tournaments.index'));
 
         $tournament->refresh();
 
-        $this->assertSame('quadrangular', $tournament->format);
+        $this->assertSame('knockout', $tournament->format);
         $this->assertSame(4, $tournament->teams_count);
         $this->assertFalse($tournament->has_return_leg);
         $this->assertSame('active', $tournament->status);

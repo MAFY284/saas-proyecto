@@ -8,6 +8,7 @@ use App\Models\Language;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class UserManagementTest extends TestCase
@@ -128,6 +129,24 @@ class UserManagementTest extends TestCase
         $this->assertFalse($user->is_active);
     }
 
+    public function test_el_administrador_principal_conserva_su_cuenta_activa(): void
+    {
+        $admin = User::factory()->create(['email' => User::BOOTSTRAP_ADMIN_EMAIL]);
+
+        $this->actingAs($admin)
+            ->get(route('users.edit', $admin))
+            ->assertOk()
+            ->assertSee('La cuenta de administrador principal debe permanecer activa.');
+
+        $this->put(route('users.update', $admin), $this->userPayload([
+            'email' => $admin->email,
+            'is_active' => '0',
+            'password' => '',
+        ]))->assertRedirect(route('users.index'));
+
+        $this->assertTrue($admin->fresh()->is_active);
+    }
+
     public function test_editar_rechaza_correos_invalidos_y_duplicados(): void
     {
         $actor = User::factory()->create(['email' => User::BOOTSTRAP_ADMIN_EMAIL]);
@@ -213,6 +232,61 @@ class UserManagementTest extends TestCase
 
         $this->assertFalse($user->fresh()->isAdmin());
         $this->assertSame('—', $user->participantTypesLabel());
+    }
+
+    public function test_solo_se_puede_cambiar_el_rol_de_administrador_de_una_cuenta_activa(): void
+    {
+        $actor = User::factory()->create(['email' => User::BOOTSTRAP_ADMIN_EMAIL]);
+        $user = User::factory()->create(['is_active' => false]);
+        $payload = $this->userPayload(['email' => $user->email]);
+
+        $response = $this->actingAs($actor)->get(route('users.edit', $user))->assertOk();
+        $this->assertMatchesRegularExpression('/<input\b[^>]*id="is_admin"[^>]*\bdisabled\b/', $response->getContent());
+
+        $this->put(route('users.update', $user), [...$payload, 'is_active' => '0', 'is_admin' => '1'])
+            ->assertSessionHasErrors('is_admin');
+        $this->assertFalse($user->fresh()->isAdmin());
+
+        $this->put(route('users.update', $user), [...$payload, 'is_admin' => '1'])
+            ->assertRedirect(route('users.index'));
+        $this->assertTrue($user->fresh()->isAdmin());
+
+        $this->put(route('users.update', $user), [...$payload, 'is_active' => '0'])
+            ->assertRedirect(route('users.index'));
+        $this->assertFalse($user->fresh()->is_active);
+        $this->assertTrue($user->fresh()->isAdmin());
+    }
+
+    public function test_se_puede_reemplazar_y_eliminar_la_foto_de_un_usuario(): void
+    {
+        $storage = Storage::fake('public');
+        $oldPath = 'avatars/old.png';
+        $storage->put($oldPath, 'foto anterior');
+        $actor = User::factory()->create(['email' => User::BOOTSTRAP_ADMIN_EMAIL]);
+        $user = User::factory()->create(['avatar' => $oldPath]);
+        $payload = $this->userPayload(['email' => $user->email]);
+
+        $this->actingAs($actor)
+            ->get(route('users.edit', $user))
+            ->assertOk()
+            ->assertSee('data-photo-upload', false)
+            ->assertSee('name="remove_avatar"', false)
+            ->assertSee('/storage/'.$oldPath);
+
+        $this->put(route('users.update', $user), [
+            ...$payload,
+            'avatar' => UploadedFile::fake()->image('perfil.png'),
+        ])->assertRedirect(route('users.index'));
+
+        $avatar = $user->fresh()->avatar;
+        $this->assertStringStartsWith('img/usuarios/', $avatar);
+        $storage->assertExists($avatar);
+        $storage->assertMissing($oldPath);
+
+        $this->put(route('users.update', $user), [...$payload, 'remove_avatar' => '1'])
+            ->assertRedirect(route('users.index'));
+        $this->assertNull($user->fresh()->avatar);
+        $storage->assertMissing($avatar);
     }
 
     /**
