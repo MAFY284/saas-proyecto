@@ -29,7 +29,7 @@
                 type="search"
                 name="q"
                 value="{{ $search }}"
-                placeholder="Buscar por equipo, torneo, sede o fecha..."
+                placeholder="Buscar por equipo, torneo, eliminatoria, jornada o sede..."
                 class="w-full rounded-lg border border-gray-300 py-2 pr-3 pl-9 text-sm text-gray-800 placeholder:text-gray-400 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600"
             >
         </div>
@@ -112,6 +112,43 @@
             </select>
         </div>
 
+        <div id="filter-elimination-group">
+            <label for="filter-elimination" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Eliminatoria</label>
+            <select
+                id="filter-elimination"
+                name="elimination_id"
+                class="min-w-60 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600"
+            >
+                <option value="">Todas</option>
+                @foreach ($eliminations as $elimination)
+                    <option value="{{ $elimination->id }}" data-tournament="{{ $elimination->tournament_id }}" @selected($eliminationId === $elimination->id)>
+                        {{ $elimination->tournament->name ?? 'Sin torneo' }} · {{ $elimination->name }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
+        <div id="filter-matchday-group">
+            <label for="filter-matchday" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Jornada</label>
+            <select
+                id="filter-matchday"
+                name="matchday_id"
+                class="min-w-60 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600"
+            >
+                <option value="">Todas</option>
+                @foreach ($matchdays as $matchday)
+                    <option
+                        value="{{ $matchday->id }}"
+                        data-tournament="{{ $matchday->elimination?->tournament_id }}"
+                        data-elimination="{{ $matchday->elimination_id }}"
+                        @selected($matchdayId === $matchday->id)
+                    >
+                        {{ $matchday->elimination?->name ?? 'Sin eliminatoria' }} · {{ $matchday->name }}
+                    </option>
+                @endforeach
+            </select>
+        </div>
+
         <div>
             <label for="filter-status" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-gray-500">Estado</label>
             <select
@@ -133,7 +170,7 @@
             Filtrar
         </button>
 
-        @if ($search !== '' || $tournamentId > 0 || $status !== '')
+        @if ($search !== '' || $tournamentId > 0 || $eliminationId > 0 || $matchdayId > 0 || $status !== '')
             <a
                 href="{{ route('matches.index') }}"
                 class="inline-flex items-center justify-center rounded-lg px-2 py-2 text-sm font-semibold text-gray-500 no-underline hover:text-gray-800"
@@ -195,6 +232,8 @@
                             1 — Semifinales
                         @elseif ($game->tournament?->isQuadrangular() && (int) $game->elimination_order === 2)
                             2 — Final
+                        @elseif ($game->matchdayRecord)
+                            {{ $game->matchdayRecord->elimination?->name }} · {{ $game->matchdayRecord->name }}
                         @else
                             {{ $game->matchday ?? '-' }}
                         @endif
@@ -222,3 +261,105 @@
         @include('layouts.partials.crud-bulk-scripts')
     @endif
 @endsection
+
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const tournament = document.getElementById('filter-tournament');
+    const elimination = document.getElementById('filter-elimination');
+    const matchday = document.getElementById('filter-matchday');
+    const eliminationGroup = document.getElementById('filter-elimination-group');
+    const matchdayGroup = document.getElementById('filter-matchday-group');
+
+    if (!tournament || !elimination || !matchday) return;
+
+    const eliminationOptions = [...elimination.options].slice(1);
+    const matchdayOptions = [...matchday.options].slice(1);
+
+    const selectedOption = (select) => select.options[select.selectedIndex];
+
+    const eliminationSelected = selectedOption(elimination);
+    const matchdaySelected = selectedOption(matchday);
+
+    if (!tournament.value && eliminationSelected?.dataset.tournament) {
+        tournament.value = eliminationSelected.dataset.tournament;
+    }
+
+    if (!elimination.value && matchdaySelected?.dataset.elimination) {
+        elimination.value = matchdaySelected.dataset.elimination;
+    }
+
+    if (!tournament.value && matchdaySelected?.dataset.tournament) {
+        tournament.value = matchdaySelected.dataset.tournament;
+    }
+
+    function filterEliminations(resetSelection = false) {
+        const tournamentId = tournament.value;
+        let selectedIsVisible = false;
+
+        eliminationOptions.forEach((option) => {
+            const matches = tournamentId === '' || option.dataset.tournament === tournamentId;
+            option.hidden = !matches;
+            option.disabled = !matches;
+
+            if (matches && option.selected) {
+                selectedIsVisible = true;
+            }
+        });
+
+        if (resetSelection && !selectedIsVisible) {
+            elimination.value = '';
+        }
+    }
+
+    function filterMatchdays(resetSelection = false) {
+        const tournamentId = tournament.value;
+        const eliminationId = elimination.value;
+        let selectedIsVisible = false;
+
+        matchdayOptions.forEach((option) => {
+            const matchesTournament = tournamentId === '' || option.dataset.tournament === tournamentId;
+            const matchesElimination = eliminationId === '' || option.dataset.elimination === eliminationId;
+            const matches = matchesTournament && matchesElimination;
+
+            option.hidden = !matches;
+            option.disabled = !matches;
+
+            if (matches && option.selected) {
+                selectedIsVisible = true;
+            }
+        });
+
+        if (resetSelection && !selectedIsVisible) {
+            matchday.value = '';
+        }
+    }
+
+    function updateGroupVisibility() {
+        const tournamentId = tournament.value;
+        const hasEliminations = tournamentId === ''
+            || eliminationOptions.some((option) => option.dataset.tournament === tournamentId);
+
+        eliminationGroup?.classList.toggle('hidden', !hasEliminations);
+        matchdayGroup?.classList.toggle('hidden', !hasEliminations);
+
+        if (!hasEliminations) {
+            elimination.value = '';
+            matchday.value = '';
+        }
+    }
+
+    tournament.addEventListener('change', () => {
+        filterEliminations(true);
+        filterMatchdays(true);
+        updateGroupVisibility();
+    });
+
+    elimination.addEventListener('change', () => filterMatchdays(true));
+
+    filterEliminations(true);
+    filterMatchdays(true);
+    updateGroupVisibility();
+});
+</script>
+@endpush

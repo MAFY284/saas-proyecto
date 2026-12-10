@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Elimination;
 use App\Models\Field;
 use App\Models\Game;
+use App\Models\Matchday;
 use App\Models\Team;
 use App\Models\Tournament;
 use Illuminate\Http\Request;
@@ -18,6 +20,8 @@ class MatchController extends Controller
     {
         $search = mb_substr(trim((string) $request->get('q', '')), 0, 100);
         $tournamentId = (int) $request->get('tournament_id', 0);
+        $eliminationId = (int) $request->get('elimination_id', 0);
+        $matchdayId = (int) $request->get('matchday_id', 0);
         $status = (string) $request->get('status', '');
 
         if (! array_key_exists($status, Game::STATUSES)) {
@@ -33,7 +37,7 @@ class MatchController extends Controller
                     ->select('e.order'),
                 'elimination_order'
                 )
-            ->with(['tournament', 'localTeam', 'visitorTeam', 'field'])
+            ->with(['tournament', 'localTeam', 'visitorTeam', 'field', 'matchdayRecord.elimination'])
             ->when($search !== '', function ($query) use ($search) {
                 $like = '%'.addcslashes($search, '%_\\').'%';
 
@@ -42,10 +46,17 @@ class MatchController extends Controller
                         ->orWhereHas('visitorTeam', fn ($query) => $query->where('name', 'like', $like))
                         ->orWhereHas('tournament', fn ($query) => $query->where('name', 'like', $like))
                         ->orWhereHas('field', fn ($query) => $query->where('name', 'like', $like))
+                        ->orWhereHas('matchdayRecord', fn ($query) => $query->where('name', 'like', $like))
+                        ->orWhereHas('matchdayRecord.elimination', fn ($query) => $query->where('name', 'like', $like))
                         ->orWhere('date_time', 'like', $like);
                 });
             })
             ->when($tournamentId > 0, fn ($query) => $query->where('tournament_id', $tournamentId))
+            ->when($eliminationId > 0, fn ($query) => $query->whereHas(
+                'matchdayRecord',
+                fn ($query) => $query->where('elimination_id', $eliminationId)
+            ))
+            ->when($matchdayId > 0, fn ($query) => $query->where('matchday_id', $matchdayId))
             ->when($status !== '', fn ($query) => $query->where('status', $status))
             ->orderByDesc('date_time')
             ->orderByDesc('id')
@@ -86,8 +97,22 @@ class MatchController extends Controller
             'paginator' => $paginator,
             'search' => $search,
             'tournamentId' => $tournamentId,
+            'eliminationId' => $eliminationId,
+            'matchdayId' => $matchdayId,
             'status' => $status,
             'tournaments' => Tournament::query()->orderBy('name')->get(),
+            'eliminations' => Elimination::query()
+                ->with('tournament')
+                ->orderBy('tournament_id')
+                ->orderBy('order')
+                ->orderBy('name')
+                ->get(),
+            'matchdays' => Matchday::query()
+                ->with('elimination.tournament')
+                ->orderBy('elimination_id')
+                ->orderBy('order')
+                ->orderBy('date')
+                ->get(),
             'statuses' => Game::STATUSES,
         ]);
     }
