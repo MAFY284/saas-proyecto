@@ -22,6 +22,7 @@ class TournamentController extends Controller
     public function index()
     {
         $tournaments = Tournament::with(['league', 'quadrangularFinal.localTeam', 'quadrangularFinal.visitorTeam'])
+            ->withCount('eliminations')
             ->whereNotIn('format', ['COPA_ORO_OFICIAL', 'COPA_PERSONALIZADA'])
             ->latest()
             ->paginate(10);

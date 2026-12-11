@@ -135,7 +135,7 @@
                         <td class="px-3 py-3 font-medium text-gray-800">
                             <div class="flex items-center gap-2">
                                 <span>{{ $tournament->name }}</span>
-                                @if ($tournament->format === 'knockout')
+                                @if ($tournament->format === 'knockout' && $tournament->eliminations_count > 0)
                                     <a href="{{ route('tournaments.show', $tournament) }}"
                                        class="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-700/10 hover:bg-blue-100">
                                         Ver Eliminatorias
