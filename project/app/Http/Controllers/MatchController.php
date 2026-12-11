@@ -8,6 +8,7 @@ use App\Models\Game;
 use App\Models\Matchday;
 use App\Models\Team;
 use App\Models\Tournament;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,14 +31,14 @@ class MatchController extends Controller
         }
 
         $games = Game::query()
-             ->select('matches.*')
+            ->select('matches.*')
             ->selectSub(
                 DB::table('matchdays AS j')
                     ->join('eliminations AS e', 'e.id', '=', 'j.elimination_id')
                     ->whereColumn('j.id', 'matches.matchday_id')
                     ->select('e.order'),
                 'elimination_order'
-                )
+            )
             ->with(['tournament', 'localTeam', 'visitorTeam', 'field', 'matchdayRecord.elimination'])
             ->when($search !== '', function ($query) use ($search) {
                 $like = '%'.addcslashes($search, '%_\\').'%';
@@ -64,7 +65,7 @@ class MatchController extends Controller
             ->get();
 
         $groups = $games->groupBy(function (Game $game) {
-            if ($game->tournament?->isQuadrangular()) {
+            if ($game->tournament?->isQuadrangular() || $game->tournament?->isGoldCup()) {
                 return 'tournament-'.$game->tournament_id;
             }
 
@@ -73,7 +74,7 @@ class MatchController extends Controller
 
         $page = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage();
 
-            $pageGroups = $groups->forPage($page, 8);
+        $pageGroups = $groups->forPage($page, 8);
 
         $paginator = new \Illuminate\Pagination\LengthAwarePaginator(
             $pageGroups,
@@ -88,6 +89,7 @@ class MatchController extends Controller
         $games = $pageGroups->flatMap(function ($group) {
             return $group->sortBy([
                 ['elimination_order', 'asc'],
+                ['matchday', 'asc'],
                 ['date_time', 'asc'],
                 ['id', 'asc'],
             ])->values();
@@ -142,25 +144,43 @@ class MatchController extends Controller
 
     public function edit(Game $game)
     {
+        $game->loadMissing(['tournament', 'matchdayRecord.elimination']);
+
         $quadrangularStage = $game->tournament?->isQuadrangular()
-        ? DB::table('matchdays AS j')
-            ->join('eliminations AS e', 'e.id', '=', 'j.elimination_id')
-            ->where('j.id', $game->matchday_id)
-            ->value('e.order')
+            ? DB::table('matchdays AS j')
+                ->join('eliminations AS e', 'e.id', '=', 'j.elimination_id')
+                ->where('j.id', $game->matchday_id)
+                ->value('e.order')
             : null;
+
+        $goldCupStageLabel = null;
+        if ($game->tournament?->isGoldCup() && $game->matchdayRecord) {
+            $elimName = $game->matchdayRecord->elimination?->name;
+            $mdName = $game->matchdayRecord->name;
+            $goldCupStageLabel = $elimName && $elimName !== $mdName
+                ? "{$elimName} · {$mdName}"
+                : ($mdName ?: $elimName);
+        }
+
         return view('matches.edit', [
             'game' => $game,
             'quadrangularStage' => $quadrangularStage,
+            'goldCupStageLabel' => $goldCupStageLabel,
             ...$this->formOptions($game),
         ]);
     }
 
     public function update(Request $request, Game $game)
-        {
+    {
         $data = $this->validatedData($request, $game);
 
         DB::transaction(function () use ($data, $game) {
             $tournament = $game->tournament()->lockForUpdate()->firstOrFail();
+
+            if ($tournament->isGoldCup()) {
+                $this->handleGoldCupMatchUpdate($tournament, $game, $data);
+                return;
+            }
 
             $semifinalMatchdayId = DB::table('matchdays')
                 ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
@@ -173,13 +193,13 @@ class MatchController extends Controller
                 && $semifinalMatchdayId !== null
                 && (int) $game->matchday_id === (int) $semifinalMatchdayId;
 
-                        $isFinal = $tournament->isQuadrangular()
+            $isFinal = $tournament->isQuadrangular()
                 && $tournament->quadrangularFinal()
                     ->whereKey($game->getKey())
                     ->exists();
 
             if ($isSemifinal || $isFinal) {
-                    if ($isSemifinal && $game->status === 'scheduled') {
+                if ($isSemifinal && $game->status === 'scheduled') {
                     foreach (['local', 'visitor'] as $side) {
                         $teamColumn = $side . '_team_id';
                         $nameField = $side . '_team_name';
@@ -193,7 +213,7 @@ class MatchController extends Controller
                             ->where('name', $data[$nameField])
                             ->first();
 
-                        if (!$team || $tournament->teams()->whereKey($team->id)->exists()) {
+                        if (! $team || $tournament->teams()->whereKey($team->id)->exists()) {
                             throw ValidationException::withMessages([
                                 $nameField => 'Selecciona un equipo disponible que aún no esté inscrito en este cuadrangular.',
                             ]);
@@ -210,16 +230,17 @@ class MatchController extends Controller
                         'status' => 'Asigna ambos equipos antes de iniciar o finalizar el partido.',
                     ]);
                 }
+
                 if ($data['status'] === 'finished'
                     && (int) $data['local_goals'] === (int) $data['visitor_goals']) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([
+                    throw ValidationException::withMessages([
                         'local_goals' => $isFinal
                             ? 'La final debe tener un ganador para quedar finalizada.'
                             : 'La semifinal debe tener un ganador para quedar finalizada.',
                     ]);
                 }
 
-                     if ($isSemifinal) {
+                if ($isSemifinal) {
                     $final = $tournament->quadrangularFinal()->first();
 
                     if ($final && in_array($final->status, ['in_progress', 'finished'], true)) {
@@ -227,7 +248,7 @@ class MatchController extends Controller
                         $submittedWinner = (int) $data['local_goals'] <=> (int) $data['visitor_goals'];
 
                         if ($data['status'] !== 'finished' || $submittedWinner !== $currentWinner) {
-                            throw \Illuminate\Validation\ValidationException::withMessages([
+                            throw ValidationException::withMessages([
                                 'local_goals' => 'La final ya comenzó o terminó. El ganador de la semifinal debe conservarse.',
                             ]);
                         }
@@ -249,12 +270,416 @@ class MatchController extends Controller
             }
 
             $game->update($this->resolveNames($data, $game));
-            
         });
 
         return redirect()
             ->route('matches.index')
             ->with('status', 'Partido actualizado.');
+    }
+
+    /**
+     * Flujo secuencial de Copa Oro:
+     * - < 10 equipos: Fase de Grupos (J1..J4) -> Semifinales -> Gran Final
+     * - >= 10 equipos: Fase de Grupos (J1..J4) -> Cuartos de Final -> Semifinales -> Gran Final
+     */
+    private function handleGoldCupMatchUpdate(Tournament $tournament, Game $game, array $data): void
+    {
+        $game->loadMissing('matchdayRecord.elimination');
+        $elimination = $game->matchdayRecord?->elimination;
+        $elimOrder = (int) ($elimination?->order ?? 1);
+        $currentMatchdayNum = (int) ($game->matchday ?? 1);
+
+        // 1. Bloquear avance fuera de orden entre jornadas o rondas
+        if (in_array($data['status'], ['in_progress', 'finished'], true) && $currentMatchdayNum > 1) {
+            $pendingPrevious = Game::query()
+                ->where('tournament_id', $tournament->id)
+                ->where('matchday', '<', $currentMatchdayNum)
+                ->whereNotIn('status', ['finished', 'cancelled'])
+                ->exists();
+
+            if ($pendingPrevious) {
+                throw ValidationException::withMessages([
+                    'status' => 'No puedes iniciar ni finalizar este partido porque aún hay encuentros pendientes de la jornada o ronda anterior (Jornada ' . ($currentMatchdayNum - 1) . ').',
+                ]);
+            }
+        }
+
+        // 2. En fases eliminatorias (order >= 2), no se permiten empates al finalizar
+        if ($elimOrder >= 2 && $data['status'] === 'finished' && (int) $data['local_goals'] === (int) $data['visitor_goals']) {
+            throw ValidationException::withMessages([
+                'local_goals' => 'En fase de eliminación directa debe haber un ganador (no puede finalizar empatado).',
+            ]);
+        }
+
+        // 3. Proteger resultados si la ronda siguiente ya inició o terminó
+        $nextEliminationStarted = Game::query()
+            ->join('matchdays', 'matchdays.id', '=', 'matches.matchday_id')
+            ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
+            ->where('matches.tournament_id', $tournament->id)
+            ->where('eliminations.order', '>', $elimOrder)
+            ->whereIn('matches.status', ['in_progress', 'finished'])
+            ->exists();
+
+        if ($nextEliminationStarted) {
+            throw ValidationException::withMessages([
+                'status' => 'La siguiente ronda eliminatoria ya comenzó o terminó; no se pueden modificar resultados previos.',
+            ]);
+        }
+
+        $resolved = $this->resolveNames($data, $game);
+
+        $game->update([
+            'field_id'      => $resolved['field_id'],
+            'date_time'     => $resolved['date_time'],
+            'local_goals'   => $resolved['local_goals'],
+            'visitor_goals' => $resolved['visitor_goals'],
+            'status'        => $resolved['status'],
+            'notes'         => $resolved['notes'],
+        ]);
+
+        if ($game->matchday_id) {
+            $this->syncMatchdayAndEliminationStatuses($tournament->id, (int) $game->matchday_id, $elimination?->id);
+        }
+
+        $maxElimOrder = (int) DB::table('eliminations')
+            ->where('tournament_id', $tournament->id)
+            ->max('order');
+
+        if ($elimOrder === 1) {
+            $this->recalculateGoldCupGroupPoints($tournament->id);
+            $this->advanceGoldCupFromGroupStage($tournament);
+        } elseif ($elimOrder < $maxElimOrder) {
+            $nextElim = DB::table('eliminations')
+                ->where('tournament_id', $tournament->id)
+                ->where('order', $elimOrder + 1)
+                ->first();
+
+            if ($nextElim) {
+                $this->advanceGoldCupKnockoutRound(
+                    $tournament,
+                    $elimOrder,
+                    (int) $nextElim->order,
+                    (string) $nextElim->name,
+                    $currentMatchdayNum + 1
+                );
+            }
+        } elseif ($elimOrder === $maxElimOrder && $resolved['status'] === 'finished') {
+            $tournament->update(['status' => 'finished']);
+        }
+    }
+
+    private function syncMatchdayAndEliminationStatuses(int $tournamentId, int $matchdayId, ?int $eliminationId): void
+    {
+        $mdGames = Game::query()->where('matchday_id', $matchdayId)->get(['status']);
+        if ($mdGames->isNotEmpty()) {
+            $allFinished = $mdGames->every(fn ($g) => in_array($g->status, ['finished', 'cancelled'], true));
+            $anyActive = $mdGames->contains(fn ($g) => in_array($g->status, ['in_progress', 'finished'], true));
+
+            $mdStatus = $allFinished ? 'finished' : ($anyActive ? 'in_progress' : 'scheduled');
+            DB::table('matchdays')->where('id', $matchdayId)->update(['status' => $mdStatus, 'updated_at' => now()]);
+        }
+
+        if ($eliminationId) {
+            $elimGames = Game::query()
+                ->join('matchdays', 'matchdays.id', '=', 'matches.matchday_id')
+                ->where('matchdays.elimination_id', $eliminationId)
+                ->get(['matches.status']);
+
+            if ($elimGames->isNotEmpty()) {
+                $allFinished = $elimGames->every(fn ($g) => in_array($g->status, ['finished', 'cancelled'], true));
+                $anyActive = $elimGames->contains(fn ($g) => in_array($g->status, ['in_progress', 'finished'], true));
+
+                $elimStatus = $allFinished ? 'finished' : ($anyActive ? 'in_progress' : 'scheduled');
+                DB::table('eliminations')->where('id', $eliminationId)->update(['status' => $elimStatus, 'updated_at' => now()]);
+            }
+        }
+    }
+
+    private function recalculateGoldCupGroupPoints(int $tournamentId): void
+    {
+        $teamIds = DB::table('tournament_teams')
+            ->where('tournament_id', $tournamentId)
+            ->pluck('team_id');
+
+        $pointsMap = [];
+        foreach ($teamIds as $tid) {
+            $pointsMap[(int) $tid] = 0;
+        }
+
+        $groupGames = Game::query()
+            ->join('matchdays', 'matchdays.id', '=', 'matches.matchday_id')
+            ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
+            ->where('matches.tournament_id', $tournamentId)
+            ->where('eliminations.order', 1)
+            ->where('matches.status', 'finished')
+            ->get(['matches.local_team_id', 'matches.visitor_team_id', 'matches.local_goals', 'matches.visitor_goals']);
+
+        foreach ($groupGames as $g) {
+            $local = (int) $g->local_team_id;
+            $visitor = (int) $g->visitor_team_id;
+            if ($g->local_goals > $g->visitor_goals) {
+                $pointsMap[$local] = ($pointsMap[$local] ?? 0) + 3;
+            } elseif ($g->visitor_goals > $g->local_goals) {
+                $pointsMap[$visitor] = ($pointsMap[$visitor] ?? 0) + 3;
+            } else {
+                $pointsMap[$local] = ($pointsMap[$local] ?? 0) + 1;
+                $pointsMap[$visitor] = ($pointsMap[$visitor] ?? 0) + 1;
+            }
+        }
+
+        foreach ($pointsMap as $teamId => $pts) {
+            DB::table('tournament_teams')
+                ->where('tournament_id', $tournamentId)
+                ->where('team_id', $teamId)
+                ->update(['points' => $pts, 'updated_at' => now()]);
+        }
+    }
+
+    private function advanceGoldCupFromGroupStage(Tournament $tournament): void
+    {
+        $groupStageId = DB::table('eliminations')
+            ->where('tournament_id', $tournament->id)
+            ->where('order', 1)
+            ->value('id');
+
+        if (! $groupStageId) {
+            return;
+        }
+
+        $pendingGroupGames = Game::query()
+            ->join('matchdays', 'matchdays.id', '=', 'matches.matchday_id')
+            ->where('matchdays.elimination_id', $groupStageId)
+            ->whereNotIn('matches.status', ['finished', 'cancelled'])
+            ->exists();
+
+        if ($pendingGroupGames) {
+            return;
+        }
+
+        $firstKnockoutMd = DB::table('matchdays')
+            ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
+            ->where('eliminations.tournament_id', $tournament->id)
+            ->where('eliminations.order', 2)
+            ->select('matchdays.id', 'matchdays.date', 'eliminations.name AS stage_name')
+            ->first();
+
+        if (! $firstKnockoutMd) {
+            return;
+        }
+
+        $nextLocked = Game::query()
+            ->where('matchday_id', $firstKnockoutMd->id)
+            ->whereIn('status', ['in_progress', 'finished'])
+            ->exists();
+
+        if ($nextLocked) {
+            return;
+        }
+
+        $finishedGames = Game::query()
+            ->join('matchdays', 'matchdays.id', '=', 'matches.matchday_id')
+            ->where('matchdays.elimination_id', $groupStageId)
+            ->where('matches.status', 'finished')
+            ->get(['matches.local_team_id', 'matches.visitor_team_id', 'matches.local_goals', 'matches.visitor_goals']);
+
+        $stats = [];
+        foreach ($finishedGames as $g) {
+            foreach ([(int) $g->local_team_id, (int) $g->visitor_team_id] as $tid) {
+                $stats[$tid] ??= ['pts' => 0, 'gf' => 0, 'ga' => 0];
+            }
+            $l = (int) $g->local_team_id;
+            $v = (int) $g->visitor_team_id;
+            $stats[$l]['gf'] += (int) $g->local_goals;
+            $stats[$l]['ga'] += (int) $g->visitor_goals;
+            $stats[$v]['gf'] += (int) $g->visitor_goals;
+            $stats[$v]['ga'] += (int) $g->local_goals;
+
+            if ($g->local_goals > $g->visitor_goals) {
+                $stats[$l]['pts'] += 3;
+            } elseif ($g->visitor_goals > $g->local_goals) {
+                $stats[$v]['pts'] += 3;
+            } else {
+                $stats[$l]['pts'] += 1;
+                $stats[$v]['pts'] += 1;
+            }
+        }
+
+        $groupRows = DB::table('tournament_teams')
+            ->where('tournament_id', $tournament->id)
+            ->get(['team_id', 'group_name', 'points'])
+            ->groupBy(fn ($r) => $r->group_name ?: 'Grupo A');
+
+        $qualifiersPerGroup = max(1, (int) ($tournament->qualifiers_per_group ?: ($tournament->teams_count < 10 ? 2 : 4)));
+        $qualifiedByGroup = [];
+
+        foreach ($groupRows as $gName => $members) {
+            $sorted = $members->sort(function ($a, $b) use ($stats) {
+                $sa = $stats[(int) $a->team_id] ?? ['pts' => (int) $a->points, 'gf' => 0, 'ga' => 0];
+                $sb = $stats[(int) $b->team_id] ?? ['pts' => (int) $b->points, 'gf' => 0, 'ga' => 0];
+                if ($sa['pts'] !== $sb['pts']) {
+                    return $sb['pts'] <=> $sa['pts'];
+                }
+                $gdA = $sa['gf'] - $sa['ga'];
+                $gdB = $sb['gf'] - $sb['ga'];
+                if ($gdA !== $gdB) {
+                    return $gdB <=> $gdA;
+                }
+                return $sb['gf'] <=> $sa['gf'];
+            })->values();
+
+            $qualifiedByGroup[$gName] = $sorted->take($qualifiersPerGroup)->pluck('team_id')->map(fn ($id) => (int) $id)->all();
+        }
+
+        $groupKeys = array_keys($qualifiedByGroup);
+        sort($groupKeys);
+
+        $pairings = [];
+        if (count($groupKeys) >= 4) {
+            $gA = $qualifiedByGroup[$groupKeys[0]];
+            $gB = $qualifiedByGroup[$groupKeys[1]];
+            $gC = $qualifiedByGroup[$groupKeys[2]];
+            $gD = $qualifiedByGroup[$groupKeys[3]];
+
+            $pairings = [
+                [$gA[0], $gB[1]],
+                [$gC[0], $gD[1]],
+                [$gB[0], $gA[1]],
+                [$gD[0], $gC[1]],
+            ];
+        } elseif (count($groupKeys) >= 2) {
+            $gA = $qualifiedByGroup[$groupKeys[0]];
+            $gB = $qualifiedByGroup[$groupKeys[1]];
+            $slots = min(count($gA), count($gB));
+
+            if ($slots >= 4) {
+                $pairings = [
+                    [$gA[0], $gB[3]],
+                    [$gB[1], $gA[2]],
+                    [$gB[0], $gA[3]],
+                    [$gA[1], $gB[2]],
+                ];
+            } else {
+                for ($i = 0; $i < $slots; $i++) {
+                    $pairings[] = [$gA[$i], $gB[$slots - 1 - $i]];
+                }
+            }
+        }
+
+        if (empty($pairings)) {
+            return;
+        }
+
+        Game::query()->where('matchday_id', $firstKnockoutMd->id)->delete();
+
+        $defaultFieldId = (int) DB::table('fields')->orderBy('id')->value('id');
+        $teamFields = DB::table('teams')->whereNotNull('field_id')->pluck('field_id', 'id')->all();
+        $baseDate = Carbon::parse($firstKnockoutMd->date ?: now()->toDateString())->setTime(18, 0, 0);
+        $now = now();
+
+        $rows = [];
+        foreach ($pairings as $idx => [$homeId, $awayId]) {
+            $rows[] = [
+                'tournament_id'   => $tournament->id,
+                'matchday_id'     => $firstKnockoutMd->id,
+                'local_team_id'   => $homeId,
+                'visitor_team_id' => $awayId,
+                'field_id'        => (int) ($teamFields[$homeId] ?? $defaultFieldId),
+                'date_time'       => $baseDate->copy()->addHours($idx * 2)->toDateTimeString(),
+                'local_goals'     => 0,
+                'visitor_goals'   => 0,
+                'matchday'        => 5,
+                'status'          => 'scheduled',
+                'notes'           => $firstKnockoutMd->stage_name . ' · Llave ' . ($idx + 1),
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ];
+        }
+
+        DB::table('matches')->insert($rows);
+    }
+
+    private function advanceGoldCupKnockoutRound(
+        Tournament $tournament,
+        int $currentElimOrder,
+        int $nextElimOrder,
+        string $nextStageLabel,
+        int $nextMatchdayNumber
+    ): void {
+        $currentGames = Game::query()
+            ->join('matchdays', 'matchdays.id', '=', 'matches.matchday_id')
+            ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
+            ->where('matches.tournament_id', $tournament->id)
+            ->where('eliminations.order', $currentElimOrder)
+            ->orderBy('matches.id')
+            ->get(['matches.*']);
+
+        if ($currentGames->isEmpty() || $currentGames->contains(fn ($g) => $g->status !== 'finished')) {
+            return;
+        }
+
+        $nextMatchday = DB::table('matchdays')
+            ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
+            ->where('eliminations.tournament_id', $tournament->id)
+            ->where('eliminations.order', $nextElimOrder)
+            ->select('matchdays.id', 'matchdays.date')
+            ->first();
+
+        if (! $nextMatchday) {
+            return;
+        }
+
+        $nextLocked = Game::query()
+            ->where('matchday_id', $nextMatchday->id)
+            ->whereIn('status', ['in_progress', 'finished'])
+            ->exists();
+
+        if ($nextLocked) {
+            return;
+        }
+
+        $winners = $currentGames->map(function (Game $g) {
+            return $g->local_goals > $g->visitor_goals
+                ? (int) $g->local_team_id
+                : (int) $g->visitor_team_id;
+        })->values()->all();
+
+        if (count($winners) < 2) {
+            return;
+        }
+
+        Game::query()->where('matchday_id', $nextMatchday->id)->delete();
+
+        $defaultFieldId = (int) DB::table('fields')->orderBy('id')->value('id');
+        $teamFields = DB::table('teams')->whereNotNull('field_id')->pluck('field_id', 'id')->all();
+        $baseDate = Carbon::parse($nextMatchday->date ?: now()->toDateString())->setTime(19, 0, 0);
+        $now = now();
+
+        $rows = [];
+        for ($i = 0; $i + 1 < count($winners); $i += 2) {
+            $homeId = $winners[$i];
+            $awayId = $winners[$i + 1];
+            $matchNum = intdiv($i, 2) + 1;
+
+            $rows[] = [
+                'tournament_id'   => $tournament->id,
+                'matchday_id'     => $nextMatchday->id,
+                'local_team_id'   => $homeId,
+                'visitor_team_id' => $awayId,
+                'field_id'        => (int) ($teamFields[$homeId] ?? $defaultFieldId),
+                'date_time'       => $baseDate->copy()->addHours(($matchNum - 1) * 2)->toDateTimeString(),
+                'local_goals'     => 0,
+                'visitor_goals'   => 0,
+                'matchday'        => $nextMatchdayNumber,
+                'status'          => 'scheduled',
+                'notes'           => count($winners) === 2 ? 'Gran Final' : "{$nextStageLabel} · Llave {$matchNum}",
+                'created_at'      => $now,
+                'updated_at'      => $now,
+            ];
+        }
+
+        if (! empty($rows)) {
+            DB::table('matches')->insert($rows);
+        }
     }
 
     private function createQuadrangularFinal(
@@ -266,7 +691,7 @@ class MatchController extends Controller
             ->orderBy('id')
             ->get();
 
-                if ($semifinals->count() !== 2) {
+        if ($semifinals->count() !== 2) {
             return;
         }
 
@@ -307,7 +732,7 @@ class MatchController extends Controller
             ]);
         }
 
-         $winners = $semifinals->map(function (Game $game) {
+        $winners = $semifinals->map(function (Game $game) {
             if ($game->status !== 'finished'
                 || $game->local_team_id === null
                 || $game->visitor_team_id === null
@@ -330,8 +755,8 @@ class MatchController extends Controller
                 'status' => 'scheduled',
             ]
         );
-        
-            if ($final->status === 'scheduled') {
+
+        if ($final->status === 'scheduled') {
             $final->update([
                 'local_team_id' => $winners[0],
                 'visitor_team_id' => $winners[1],

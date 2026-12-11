@@ -91,7 +91,7 @@ class TournamentManagementTest extends TestCase
             ->put(route('tournaments.update', $tournament), [
                 'league_id' => $league->id,
                 'name' => 'Torneo Editado',
-                'format' => 'knockout',
+                'format' => 'cup',
                 'teams_count' => 4,
                 'has_return_leg' => '0',
                 'status' => 'active',
@@ -100,7 +100,7 @@ class TournamentManagementTest extends TestCase
 
         $tournament->refresh();
 
-        $this->assertSame('knockout', $tournament->format);
+        $this->assertSame('cup', $tournament->format);
         $this->assertSame(4, $tournament->teams_count);
         $this->assertFalse($tournament->has_return_leg);
         $this->assertSame('active', $tournament->status);

@@ -41,6 +41,8 @@ class Tournament extends Model
         'cup' => 'Copa',
         'group_stage' => 'Fase de grupos',
         'quadrangular' => 'Cuadrangular',
+        'COPA_ORO_OFICIAL' => 'Copa Oro',
+        'COPA_PERSONALIZADA' => 'Copa Oro',
     ];
 
     /**
@@ -54,6 +56,8 @@ class Tournament extends Model
         'hexagonal' => 'Hexagonal',
         'friendly' => 'Amistoso',
         'other' => 'Otro',
+        'COPA_ORO_OFICIAL' => 'Copa de Oro Oficial',
+        'COPA_PERSONALIZADA' => 'Copa de Oro Personalizada',
     ];
 
     /**
@@ -116,6 +120,11 @@ class Tournament extends Model
     public function isQuadrangular(): bool
     {
         return in_array(strtolower((string) $this->format), ['quadrangular', 'cuadrangular'], true);
+    }
+
+    public function isGoldCup(): bool
+    {
+        return in_array(strtoupper((string) $this->format), ['COPA_ORO_OFICIAL', 'COPA_PERSONALIZADA'], true);
     }
 
     public function eliminations(): HasMany

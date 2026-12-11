@@ -80,7 +80,7 @@
 
     <div>
         <label for="matchday" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Jornada</label>
-            @if (in_array((int) ($quadrangularStage ?? 0), [1, 2], true))
+        @if (in_array((int) ($quadrangularStage ?? 0), [1, 2], true))
             <input
                 id="matchday"
                 type="text"
@@ -88,6 +88,15 @@
                 class="{{ $fieldClass }}"
                 readonly
             >
+        @elseif (!empty($goldCupStageLabel))
+            <input
+                id="matchday"
+                type="text"
+                value="{{ $goldCupStageLabel }}"
+                class="{{ $fieldClass }} bg-gray-100 text-gray-700 cursor-not-allowed"
+                readonly
+            >
+            <input type="hidden" name="matchday" value="{{ $game->matchday }}">
         @else
             <input
                 id="matchday"

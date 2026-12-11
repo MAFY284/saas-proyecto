@@ -31,10 +31,18 @@
                         {{ $group['label'] }}
                     </a>
                 @else
+                    @php
+                        $isGestionMenu = mb_strtolower(trim($group['label'])) === 'gestión'
+                            || mb_strtolower(trim($group['label'])) === 'gestion';
+                        $canSeeGoldCup = auth()->check()
+                            && auth()->user()->canAccess('tournaments')
+                            && $isGestionMenu;
+                        $goldCupActive = request()->routeIs('tournaments-pro.*');
+                    @endphp
                     <div class="group/nav relative w-full md:w-auto" data-submenu>
                         <button
                             type="button"
-                            class="submenu-toggle inline-flex w-full cursor-pointer items-center border-0 bg-transparent p-0 text-left font-sans text-[0.95rem] font-normal leading-6 md:w-auto {{ $group['is_active'] ? 'text-white' : 'text-gray-300 hover:text-white' }}"
+                            class="submenu-toggle inline-flex w-full cursor-pointer items-center border-0 bg-transparent p-0 text-left font-sans text-[0.95rem] font-normal leading-6 md:w-auto {{ ($group['is_active'] || ($canSeeGoldCup && $goldCupActive)) ? 'text-white' : 'text-gray-300 hover:text-white' }}"
                             aria-expanded="false"
                             aria-controls="submenu-{{ $group['id'] }}"
                             aria-haspopup="true"
@@ -47,6 +55,15 @@
                         >
                             <div class="flex flex-col pl-3 md:rounded-lg md:bg-gray-800 md:py-1 md:pl-0 md:shadow-lg">
                                 @include('layouts.partials.navbar-items', ['items' => $group['items']])
+
+                                @if ($canSeeGoldCup)
+                                    <a
+                                        href="{{ route('tournaments-pro.index') }}"
+                                        class="block px-3 py-2 text-[0.9rem] no-underline {{ $goldCupActive ? 'bg-gray-700 font-semibold text-white' : 'text-gray-300 hover:bg-gray-700 hover:text-white' }}"
+                                    >
+                                        Torneo Copa de Oro
+                                    </a>
+                                @endif
                             </div>
                         </div>
                     </div>

@@ -38,14 +38,15 @@
 
 @if ($canCreate)
 @section('actions')
-    <a
-        href="{{ route('tournaments.create') }}"
-        class="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-700"
-    >
-        Crear Torneo
-    </a>
+    <div class="flex flex-wrap items-center gap-2">
+        <a
+            href="{{ route('tournaments.create') }}"
+            class="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-700"
+        >
+            Crear Torneo
+        </a>
+    </div>
 @endsection
-
 @endif
 
 @if ($canDelete)
@@ -132,20 +133,28 @@
                             </td>
                         @endif
                         <td class="px-3 py-3 font-medium text-gray-800">
-                            {{ $tournament->name }}
+                            <div class="flex items-center gap-2">
+                                <span>{{ $tournament->name }}</span>
+                                @if ($tournament->format === 'knockout' && $tournament->eliminations_count > 0)
+                                    <a href="{{ route('tournaments.show', $tournament) }}"
+                                       class="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 ring-1 ring-inset ring-blue-700/10 hover:bg-blue-100">
+                                        Ver Eliminatorias
+                                    </a>
+                                @endif
+                            </div>
                             @if ($tournament->isQuadrangular())
-                            @php
-                                $final = $tournament->quadrangularFinal;
-                            @endphp
+                                @php
+                                    $final = $tournament->quadrangularFinal;
+                                @endphp
 
-                            @if ($final?->status === 'finished' && $final->local_goals !== $final->visitor_goals)
-                                <span class="block text-xs font-semibold text-emerald-700">
-                                    Campeón {{ $final->local_goals > $final->visitor_goals
-                                        ? $final->localTeam->name
-                                        : $final->visitorTeam->name }}
-                                </span>
+                                @if ($final?->status === 'finished' && $final->local_goals !== $final->visitor_goals)
+                                    <span class="mt-0.5 block text-xs font-semibold text-emerald-700">
+                                        Campeón {{ $final->local_goals > $final->visitor_goals
+                                            ? $final->localTeam->name
+                                            : $final->visitorTeam->name }}
+                                    </span>
+                                @endif
                             @endif
-                        @endif
                         </td>
                         <td class="px-3 py-3 text-gray-600">{{ $tournament->formatLabel() }}</td>
                         <td class="px-3 py-3 text-gray-600">{{ $tournament->league->name ?? '—' }}</td>
@@ -246,19 +255,19 @@ document.addEventListener('DOMContentLoaded', function () {
             bulkToggle.parentElement.classList.toggle('hidden', !hasSelection);
         }
     }
-    
+
     selectAll?.addEventListener('change', () => {
         checks().forEach((input) => input.checked = selectAll.checked);
         refreshActions();
     });
-    
+
     document.querySelectorAll('.row-check').forEach((input) => {
         input.addEventListener('change', refreshActions);
     });
 
     document.querySelectorAll('.tournament-row').forEach((row) => {
         row.addEventListener('click', (event) => {
-            if (event.target.closest('input')) return;
+            if (event.target.closest('input, a')) return;
             window.location.href = row.dataset.editUrl;
         });
     });
