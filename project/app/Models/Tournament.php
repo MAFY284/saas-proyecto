@@ -56,6 +56,8 @@ class Tournament extends Model
         'hexagonal' => 'Hexagonal',
         'friendly' => 'Amistoso',
         'other' => 'Otro',
+        'COPA_ORO_OFICIAL' => 'Copa de Oro Oficial',
+        'COPA_PERSONALIZADA' => 'Copa de Oro Personalizada',
     ];
 
     /**

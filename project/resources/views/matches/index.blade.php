@@ -231,7 +231,9 @@
                         </td>
                         <td class="px-3 py-3 text-gray-600">{{ $game->tournament?->name ?? '—' }}</td>
                         <td class="px-3 py-3 text-gray-600">
-                        @if ($game->tournament?->isQuadrangular() && (int) $game->elimination_order === 1)
+                        @if ($game->tournament?->isGoldCup() && $game->notes)
+                            {{ $game->notes }}
+                        @elseif ($game->tournament?->isQuadrangular() && (int) $game->elimination_order === 1)
                             1 — Semifinales
                         @elseif ($game->tournament?->isQuadrangular() && (int) $game->elimination_order === 2)
                             2 — Final

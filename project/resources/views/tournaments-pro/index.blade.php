@@ -206,6 +206,7 @@
                         [$statusText, $statusBadge] = $statusLabels[$tournament->status] ?? [ucfirst($tournament->status), 'bg-gray-100 text-gray-700 border-gray-200'];
 
                         $groupsData = $teamsByTournament[$tournament->id] ?? [];
+                        $champion   = $championsByTournament[$tournament->id] ?? null;
                     @endphp
 
                     <tr
@@ -262,7 +263,7 @@
                         </td>
                     </tr>
 
-                    {{-- PANEL DESPLEGABLE EJECUTIVO: GRUPOS REALES + ACCESO AL MÓDULO DE PARTIDOS --}}
+                    {{-- PANEL DESPLEGABLE EJECUTIVO: GRUPOS REALES + CAMPEÓN + ACCESO AL MÓDULO DE PARTIDOS --}}
                     <tr id="drawer-{{ $tournament->id }}" class="hidden border-b border-gray-200 bg-gray-50/80">
                         <td colspan="8" class="px-6 py-4">
                             <div class="rounded-xl border border-gray-200 bg-white p-4 shadow-xs">
@@ -319,6 +320,29 @@
                                                 </div>
                                             </div>
                                         @endforeach
+                                    </div>
+                                @endif
+
+                                {{-- CARTEL DE CAMPEÓN (SE MUESTRA SOLO CUANDO EL TORNEO TIENE CAMPEÓN DEFINIDO) --}}
+                                @if ($champion)
+                                    <div class="mt-4 border-t border-gray-100 pt-3">
+                                        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50/80 px-4 py-3">
+                                            <div>
+                                                <div class="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                                                    Campeón del Torneo
+                                                </div>
+                                                <div class="text-sm font-bold text-gray-900">
+                                                    {{ $champion->name }}
+                                                    @if (!empty($champion->short_name))
+                                                        <span class="ml-1 text-xs font-normal text-gray-500">({{ $champion->short_name }})</span>
+                                                    @endif
+                                                </div>
+                                            </div>
+
+                                            <span class="inline-flex items-center rounded-md border border-amber-200 bg-white px-2.5 py-1 text-xs font-semibold text-amber-800">
+                                                Torneo Finalizado
+                                            </span>
+                                        </div>
                                     </div>
                                 @endif
                             </div>

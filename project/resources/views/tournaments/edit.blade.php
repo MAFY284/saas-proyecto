@@ -2,14 +2,12 @@
 
 @php
     $canWrite = auth()->user()->canAccess('tournaments', true);
+    $status = strtolower((string) ($tournament->status ?? ''));
+    $isLocked = in_array($status, ['active', 'finished', 'finalizado'], true);
 @endphp
 
-@section('title', 'Editar torneo')
-@section('subtitle', 'Torneos')
-@section('module', 'Editar torneo')
-
 @section('actions')
-    @if ($canWrite)
+    @if ($canWrite && ! $isLocked)
         <button
             type="submit"
             form="tournament-form"
@@ -24,6 +22,14 @@
     >
         Cancelar
     </a>
+    @if ($tournament->format === 'knockout')
+        <a
+            href="{{ route('tournaments.show', $tournament) }}"
+            class="inline-flex items-center justify-center rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 no-underline hover:bg-blue-100"
+        >
+            Ir a eliminatorias
+        </a>
+    @endif
 @endsection
 
 @if ($canWrite)

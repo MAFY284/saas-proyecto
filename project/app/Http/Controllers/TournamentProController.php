@@ -18,6 +18,7 @@ class TournamentProController extends Controller
 
         $query = DB::table('tournaments as t')
             ->leftJoin('leagues as l', 't.league_id', '=', 'l.id')
+            ->whereIn('t.format', ['COPA_ORO_OFICIAL', 'COPA_PERSONALIZADA'])
             ->select(
                 't.id',
                 't.league_id',
@@ -54,6 +55,7 @@ class TournamentProController extends Controller
 
         $tournamentIds = $tournaments->pluck('id')->all();
         $teamsByTournament = [];
+        $championsByTournament = [];
 
         if (! empty($tournamentIds)) {
             $rows = DB::table('tournament_teams as tt')
@@ -67,11 +69,54 @@ class TournamentProController extends Controller
                 $groupKey = $row->group_name ?: 'Participantes';
                 $teamsByTournament[$row->tournament_id][$groupKey][] = $row;
             }
+
+            $finalMatches = DB::table('matches as m')
+                ->join('matchdays as md', 'md.id', '=', 'm.matchday_id')
+                ->join('eliminations as e', 'e.id', '=', 'md.elimination_id')
+                ->whereIn('m.tournament_id', $tournamentIds)
+                ->whereIn(DB::raw('LOWER(e.name)'), ['gran final', 'final'])
+                ->where('m.status', 'finished')
+                ->select(
+                    'm.tournament_id',
+                    'm.local_team_id',
+                    'm.visitor_team_id',
+                    'm.local_goals',
+                    'm.visitor_goals'
+                )
+                ->orderByDesc('m.id')
+                ->get();
+
+            $winnerTeamIds = [];
+            foreach ($finalMatches as $match) {
+                if (isset($winnerTeamIds[$match->tournament_id])) {
+                    continue;
+                }
+                if ((int) $match->local_goals === (int) $match->visitor_goals) {
+                    continue;
+                }
+                $winnerTeamIds[$match->tournament_id] = (int) $match->local_goals > (int) $match->visitor_goals
+                    ? $match->local_team_id
+                    : $match->visitor_team_id;
+            }
+
+            if (! empty($winnerTeamIds)) {
+                $teamsMap = DB::table('teams')
+                    ->whereIn('id', array_values($winnerTeamIds))
+                    ->get(['id', 'name', 'short_name'])
+                    ->keyBy('id');
+
+                foreach ($winnerTeamIds as $tId => $teamId) {
+                    if (isset($teamsMap[$teamId])) {
+                        $championsByTournament[$tId] = $teamsMap[$teamId];
+                    }
+                }
+            }
         }
 
         return view('tournaments-pro.index', compact(
             'tournaments',
             'teamsByTournament',
+            'championsByTournament',
             'search',
             'status'
         ));
