@@ -980,6 +980,11 @@ class MatchController extends Controller
         $data['local_goals'] = $data['local_goals'] ?? 0;
         $data['visitor_goals'] = $data['visitor_goals'] ?? 0;
 
+        if (in_array($data['status'], ['scheduled', 'postponed', 'cancelled'], true)) {
+            $data['local_goals'] = 0;
+            $data['visitor_goals'] = 0;
+        }
+
         return $data;
     }
 }

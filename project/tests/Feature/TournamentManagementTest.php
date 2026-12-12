@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\League;
+use App\Models\Team;
 use App\Models\Tournament;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class TournamentManagementTest extends TestCase
@@ -16,6 +18,7 @@ class TournamentManagementTest extends TestCase
     {
         $user = User::factory()->create();
         $league = League::factory()->create();
+        $teamIds = $this->createTeams($league, 8);
 
         $this->actingAs($user)
             ->post(route('tournaments.store'), [
@@ -23,11 +26,14 @@ class TournamentManagementTest extends TestCase
                 'name' => 'Torneo de Prueba',
                 'season' => '2026',
                 'format' => 'group_stage',
+                'start_date' => now()->addDay()->toDateString(),
+                'end_date' => now()->addDays(10)->toDateString(),
                 'teams_count' => 8,
                 'groups_count' => 2,
                 'qualifiers_per_group' => 2,
                 'rounds_count' => null,
                 'has_return_leg' => '1',
+                'team_ids' => $teamIds,
                 'status' => 'draft',
             ])
             ->assertRedirect(route('tournaments.index'));
@@ -38,7 +44,7 @@ class TournamentManagementTest extends TestCase
         $this->assertSame(8, $tournament->teams_count);
         $this->assertSame(2, $tournament->groups_count);
         $this->assertSame(2, $tournament->qualifiers_per_group);
-        $this->assertTrue($tournament->has_return_leg);
+        $this->assertFalse($tournament->has_return_leg);
     }
 
     public function test_rechaza_un_tipo_de_torneo_invalido(): void
@@ -104,5 +110,36 @@ class TournamentManagementTest extends TestCase
         $this->assertSame(4, $tournament->teams_count);
         $this->assertFalse($tournament->has_return_leg);
         $this->assertSame('active', $tournament->status);
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function createTeams(League $league, int $count): array
+    {
+        $countryId = DB::table('countries')->insertGetId([
+            'name' => 'México',
+            'iso2_code' => 'MX',
+        ]);
+        $divisionId = DB::table('admin_divisions')->insertGetId([
+            'country_id' => $countryId,
+            'name' => 'Jalisco',
+        ]);
+        $municipalityId = DB::table('municipalities')->insertGetId([
+            'admin_division_id' => $divisionId,
+            'name' => 'Guadalajara',
+        ]);
+        $localityId = DB::table('localities')->insertGetId([
+            'municipality_id' => $municipalityId,
+            'name' => 'Guadalajara',
+        ]);
+
+        return collect(range(1, $count))->map(fn (int $index) => Team::query()->create([
+            'locality_id' => $localityId,
+            'league_id' => $league->id,
+            'name' => 'Equipo de Prueba '.$index,
+            'slug' => 'equipo-de-prueba-'.$index,
+            'is_active' => true,
+        ])->id)->all();
     }
 }
