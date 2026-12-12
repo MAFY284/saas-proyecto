@@ -11,6 +11,7 @@ use App\Models\RefereeCardPlayer;
 use App\Models\Team;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -80,9 +81,12 @@ class RefereeCardController extends Controller
         $players = $data['players'] ?? [];
         unset($data['players']);
 
-        DB::transaction(function () use ($data, $players) {
+        $card = null;
+
+        DB::transaction(function () use ($data, $players, &$card) {
             $card = RefereeCard::query()->create($data);
             $this->syncPlayers($card, $players, (int) $data['match_id']);
+            $this->syncGameScoreAndStandings($card, null);
         });
 
         return redirect()
@@ -112,9 +116,12 @@ class RefereeCardController extends Controller
         $players = $data['players'] ?? [];
         unset($data['players']);
 
-        DB::transaction(function () use ($refereeCard, $data, $players) {
+        $previousMatchId = (int) $refereeCard->match_id;
+
+        DB::transaction(function () use ($refereeCard, $data, $players, $previousMatchId) {
             $refereeCard->update($data);
             $this->syncPlayers($refereeCard, $players, (int) $data['match_id']);
+            $this->syncGameScoreAndStandings($refereeCard, $previousMatchId);
         });
 
         return redirect()
@@ -138,7 +145,40 @@ class RefereeCardController extends Controller
             return back()->with('error', 'Selecciona al menos una cédula arbitral.');
         }
 
-        $deleted = RefereeCard::query()->whereIn('id', $ids)->delete();
+        $deleted = 0;
+
+        DB::transaction(function () use ($ids, &$deleted) {
+            $cards = RefereeCard::query()->whereIn('id', $ids)->get();
+            $affectedMatchIds = $cards->pluck('match_id')->map(fn ($id) => (int) $id)->filter()->unique()->values();
+            $affectedTournamentIds = Game::query()
+                ->whereIn('id', $affectedMatchIds)
+                ->pluck('tournament_id')
+                ->filter()
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values();
+
+            $deleted = RefereeCard::query()->whereIn('id', $ids)->delete();
+
+            if ($deleted > 0) {
+                $gkController = app(GroupKnockoutTournamentController::class);
+
+                foreach ($affectedMatchIds as $matchId) {
+                    $game = Game::query()->find($matchId);
+                    if ($game && ! RefereeCard::query()->where('match_id', $matchId)->exists()) {
+                        $game->update([
+                            'local_goals' => 0,
+                            'visitor_goals' => 0,
+                            'status' => 'scheduled',
+                        ]);
+                    }
+                }
+
+                foreach ($affectedTournamentIds as $tournamentId) {
+                    $gkController->recalculateGroupPoints($tournamentId);
+                }
+            }
+        });
 
         if ($deleted === 0) {
             return back()->with('error', 'No se eliminó ninguna cédula arbitral.');
@@ -149,6 +189,115 @@ class RefereeCardController extends Controller
             ->with('success', $deleted === 1
                 ? 'Cédula arbitral eliminada correctamente.'
                 : "{$deleted} cédulas arbitrales eliminadas correctamente.");
+    }
+
+    /**
+     * Refleja el marcador de la cédula arbitral en el partido (Game)
+     * y actualiza jornadas y puntos de grupo si pertenece a un torneo.
+     */
+    private function syncGameScoreAndStandings(RefereeCard $card, ?int $previousMatchId = null): void
+    {
+        $card->refresh();
+
+        $currentMatchId = (int) $card->match_id;
+        $matchIdsToCheck = collect([$previousMatchId, $currentMatchId])
+            ->filter(fn ($id) => ! empty($id))
+            ->unique()
+            ->values();
+
+        $tournamentIds = collect();
+        $gkController = app(GroupKnockoutTournamentController::class);
+
+        if ($previousMatchId && $previousMatchId !== $currentMatchId) {
+            $oldGame = Game::query()->find($previousMatchId);
+            if ($oldGame) {
+                if ($oldGame->tournament_id) {
+                    $tournamentIds->push((int) $oldGame->tournament_id);
+                }
+                if (! RefereeCard::query()->where('match_id', $previousMatchId)->exists()) {
+                    $oldGame->update([
+                        'local_goals' => 0,
+                        'visitor_goals' => 0,
+                        'status' => 'scheduled',
+                    ]);
+                }
+            }
+        }
+
+        $game = Game::query()->find($currentMatchId);
+        if ($game) {
+            $localGoals = $card->local_score !== null
+                ? (int) $card->local_score
+                : (int) $card->entries()->sum('goals');
+
+            $visitorGoals = $card->visitor_score !== null
+                ? (int) $card->visitor_score
+                : 0;
+
+            $game->update([
+                'local_goals' => $localGoals,
+                'visitor_goals' => $visitorGoals,
+                'status' => 'finished',
+            ]);
+
+            if ($game->tournament_id) {
+                $tournamentIds->push((int) $game->tournament_id);
+            }
+        }
+
+        foreach ($tournamentIds->unique()->values() as $tournamentId) {
+            $matchdayIds = Game::query()
+                ->where('tournament_id', $tournamentId)
+                ->whereIn('id', $matchIdsToCheck)
+                ->whereNotNull('matchday_id')
+                ->pluck('matchday_id')
+                ->map(fn ($id) => (int) $id)
+                ->unique();
+
+            if (Schema::hasTable('matchdays')) {
+                foreach ($matchdayIds as $matchdayId) {
+                    $this->syncMatchdayStatus($matchdayId);
+                }
+            }
+
+            $gkController->recalculateGroupPoints($tournamentId);
+        }
+    }
+
+    private function syncMatchdayStatus(int $matchdayId): void
+    {
+        $matchdayGames = Game::query()->where('matchday_id', $matchdayId)->get();
+        if ($matchdayGames->isEmpty()) {
+            return;
+        }
+
+        $allFinished = $matchdayGames->every(fn ($g) => $g->status === 'finished');
+        $anyFinished = $matchdayGames->contains(fn ($g) => $g->status === 'finished');
+        $status = $allFinished ? 'finished' : ($anyFinished ? 'in_progress' : 'scheduled');
+
+        DB::table('matchdays')
+            ->where('id', $matchdayId)
+            ->update([
+                'status' => $status,
+                'updated_at' => now(),
+            ]);
+
+        $eliminationId = DB::table('matchdays')->where('id', $matchdayId)->value('elimination_id');
+        if ($eliminationId && Schema::hasTable('eliminations')) {
+            $allElimMatchdays = DB::table('matchdays')->where('elimination_id', $eliminationId)->pluck('status');
+            if ($allElimMatchdays->isNotEmpty()) {
+                $elimStatus = $allElimMatchdays->every(fn ($s) => $s === 'finished')
+                    ? 'finished'
+                    : ($allElimMatchdays->contains(fn ($s) => $s === 'finished' || $s === 'in_progress') ? 'in_progress' : 'scheduled');
+
+                DB::table('eliminations')
+                    ->where('id', $eliminationId)
+                    ->update([
+                        'status' => $elimStatus,
+                        'updated_at' => now(),
+                    ]);
+            }
+        }
     }
 
     /**

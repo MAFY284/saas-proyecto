@@ -20,13 +20,17 @@ class MatchStatisticsService
      */
     public function refreshFromRefereeCard(?int $refereeCardId = null): void
     {
-        Cache::forget(self::CARDS_LIST_KEY);
+        try {
+            Cache::forget(self::CARDS_LIST_KEY);
 
-        if ($refereeCardId !== null) {
-            Cache::forget(self::CARD_STATS_PREFIX.$refereeCardId);
+            if ($refereeCardId !== null) {
+                Cache::forget(self::CARD_STATS_PREFIX.$refereeCardId);
+            }
+
+            Cache::forever(self::VERSION_KEY, (string) microtime(true));
+        } catch (\Throwable $e) {
+            report($e);
         }
-
-        Cache::forever(self::VERSION_KEY, (string) microtime(true));
     }
 
     /**
@@ -35,7 +39,13 @@ class MatchStatisticsService
      */
     public function syncFingerprint(): string
     {
-        $triggerVersion = (string) Cache::get(self::VERSION_KEY, '0');
+        $triggerVersion = '0';
+
+        try {
+            $triggerVersion = (string) Cache::get(self::VERSION_KEY, '0');
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         $cardsMeta = DB::table('referee_cards')
             ->selectRaw('COUNT(*) as total, COALESCE(MAX(id), 0) as max_id, COALESCE(MAX(updated_at), "") as last_updated')
@@ -63,8 +73,9 @@ class MatchStatisticsService
     public function activeCards(?string $version = null): array
     {
         $fingerprint = $version ?? $this->syncFingerprint();
+        $cacheKey = self::CARDS_LIST_KEY.':'.$fingerprint;
 
-        return Cache::remember(self::CARDS_LIST_KEY.':'.$fingerprint, self::CACHE_TTL_SECONDS, function (): array {
+        $resolver = function (): array {
             return RefereeCard::query()
                 ->with(['game.localTeam', 'game.visitorTeam', 'game.tournament'])
                 ->orderByDesc('match_date')
@@ -91,7 +102,14 @@ class MatchStatisticsService
                 })
                 ->values()
                 ->all();
-        });
+        };
+
+        try {
+            return Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, $resolver);
+        } catch (\Throwable $e) {
+            report($e);
+            return $resolver();
+        }
     }
 
     /**
@@ -102,8 +120,9 @@ class MatchStatisticsService
     public function statsForCard(int $cardId, ?string $version = null): ?array
     {
         $fingerprint = $version ?? $this->syncFingerprint();
+        $cacheKey = self::CARD_STATS_PREFIX.$cardId.':'.$fingerprint;
 
-        return Cache::remember(self::CARD_STATS_PREFIX.$cardId.':'.$fingerprint, self::CACHE_TTL_SECONDS, function () use ($cardId): ?array {
+        $resolver = function () use ($cardId): ?array {
             $card = RefereeCard::query()
                 ->with([
                     'game.localTeam',
@@ -281,6 +300,13 @@ class MatchStatisticsService
                 'scorers' => $scorers,
                 'players' => $playersList,
             ];
-        });
+        };
+
+        try {
+            return Cache::remember($cacheKey, self::CACHE_TTL_SECONDS, $resolver);
+        } catch (\Throwable $e) {
+            report($e);
+            return $resolver();
+        }
     }
 }

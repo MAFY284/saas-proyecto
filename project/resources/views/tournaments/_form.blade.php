@@ -2,6 +2,25 @@
     $tournament = $tournament ?? null;
     $teams = $teams ?? \App\Models\Team::where('is_active', true)->with(['league', 'field'])->orderBy('name')->get();
     $fields = $fields ?? \App\Models\Field::orderBy('name')->get();
+
+    $assignedGroupTeamIds = $tournament?->exists && \Illuminate\Support\Facades\Schema::hasTable('tournament_teams')
+        ? \Illuminate\Support\Facades\DB::table('tournament_teams')
+            ->where('tournament_id', $tournament->id)
+            ->orderBy('id')
+            ->pluck('team_id')
+            ->map(fn ($id) => (int) $id)
+            ->all()
+        : [];
+
+    $hasSavedGroupTeams = ! empty($assignedGroupTeamIds);
+    $groupTeamsLocked = (bool) ($tournament?->exists && $hasSavedGroupTeams);
+
+    $selectedGroupTeamIds = $hasSavedGroupTeams
+        ? $assignedGroupTeamIds
+        : collect(old('team_ids', []))
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
     $selectedTeams = collect(old('team_ids', $tournament?->exists ? \Illuminate\Support\Facades\DB::table('tournament_teams')->where('tournament_id', $tournament->id)->pluck('team_id')->all() : []))->map(fn ($id) => (int) $id)->all();
     $selectedFields = collect(old('field_ids', $tournament?->exists ? \Illuminate\Support\Facades\DB::table('tournament_fields')->where('tournament_id', $tournament->id)->pluck('field_id')->all() : []))->map(fn ($id) => (int) $id)->all();
     $selectedFormat = old('format', $tournament?->isQuadrangular() ? 'quadrangular' : ($tournament?->format ?? 'league'));
@@ -11,6 +30,10 @@
     $currentStatus = $tournament?->exists ? ($tournament->status ?? 'draft') : 'draft';
     $draftLabel = $statuses['draft'] ?? 'Borrador';
     $fieldClass = 'w-full rounded-lg border border-gray-300 bg-white px-[0.7rem] py-[0.55rem] font-sans focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500';
+
+    $selectedGroupsCount = $groupTeamsLocked && $tournament?->groups_count
+        ? (int) $tournament->groups_count
+        : (int) old('groups_count', $tournament?->groups_count ?? 2);
 @endphp
 
 @csrf
@@ -18,6 +41,22 @@
 @if ($tournament?->exists)
     @method('PUT')
 @endif
+
+{{-- Valores por defecto cuando se selecciona Fase de grupos y esos campos están ocultos --}}
+<input
+    id="gs_hidden_return_leg"
+    type="hidden"
+    name="has_return_leg"
+    value="0"
+    @disabled($selectedFormat !== 'group_stage')
+>
+<input
+    id="gs_hidden_qualifiers"
+    type="hidden"
+    name="qualifiers_per_group"
+    value="{{ old('qualifiers_per_group', $tournament?->qualifiers_per_group ?? 2) ?: 2 }}"
+    @disabled($selectedFormat !== 'group_stage')
+>
 
 @if ($isLocked)
     <div class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-800">
@@ -74,6 +113,7 @@
                 maxlength="50"
                 placeholder="Ej. 2026-I"
                 value="{{ old('season', $tournament?->season) }}"
+                required
                 @disabled($isLocked)
                 class="{{ $fieldClass }}"
             >
@@ -102,7 +142,7 @@
             @enderror
         </div>
 
-        <div>
+        <div data-format-fields="league knockout cup quadrangular">
             <label for="teams_count" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Número de equipos</label>
             <input
                 id="teams_count"
@@ -110,7 +150,6 @@
                 type="number"
                 min="2"
                 max="128"
-                required
                 value="{{ old('teams_count', $tournament?->teams_count) }}"
                 placeholder="Ej. 16"
                 @disabled($isLocked)
@@ -121,7 +160,7 @@
             @enderror
         </div>
 
-        <div data-format-fields="league knockout cup group_stage quadrangular" class="hidden">
+        <div id="return-leg-field" data-format-fields="league knockout cup quadrangular" class="hidden">
             <input type="hidden" name="has_return_leg" value="0">
             <label class="inline-flex items-center gap-2 pt-7 text-[0.9rem] font-semibold text-gray-700">
                 <input
@@ -181,25 +220,7 @@
         {{-- Espaciador tras fechas para que Equipo 1 baje a su propia fila --}}
         <div class="hidden xl:block"></div>
 
-        <div data-format-fields="group_stage" class="hidden">
-            <label for="groups_count" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Número de grupos</label>
-            <input
-                id="groups_count"
-                name="groups_count"
-                type="number"
-                min="1"
-                max="32"
-                value="{{ old('groups_count', $tournament?->groups_count) }}"
-                placeholder="Ej. 4"
-                @disabled($isLocked)
-                class="{{ $fieldClass }}"
-            >
-            @error('groups_count')
-                <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
-            @enderror
-        </div>
-
-        <div data-format-fields="group_stage" class="hidden">
+        <div id="qualifiers-per-group-field" data-format-fields="" class="hidden">
             <label for="qualifiers_per_group" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Clasificados por grupo</label>
             <input
                 id="qualifiers_per_group"
@@ -207,7 +228,7 @@
                 type="number"
                 min="1"
                 max="32"
-                value="{{ old('qualifiers_per_group', $tournament?->qualifiers_per_group) }}"
+                value="{{ old('qualifiers_per_group', $tournament?->qualifiers_per_group ?? 2) }}"
                 placeholder="Ej. 2"
                 @disabled($isLocked)
                 class="{{ $fieldClass }}"
@@ -426,12 +447,112 @@
             </div>
         </div>
     </div>
+
+    <div id="group-stage-panel" class="{{ $selectedFormat === 'group_stage' ? '' : 'hidden' }} mt-8 space-y-6 border-t border-gray-200 pt-6">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-base font-bold text-gray-900">Fase de grupos</h3>
+            @if ($tournament?->exists && \Illuminate\Support\Facades\Route::has('tournaments.groups-knockout'))
+                <a
+                    href="{{ route('tournaments.groups-knockout', ['tournament_id' => $tournament->id]) }}"
+                    class="text-sm font-semibold text-blue-600 hover:underline"
+                >
+                    Ver tablero completo
+                </a>
+            @endif
+        </div>
+
+        <div class="rounded-xl border border-gray-200 bg-white p-4">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold uppercase tracking-wide text-gray-700">Equipos participantes</span>
+                    @if ($groupTeamsLocked)
+                        <span class="rounded bg-gray-100 px-2 py-0.5 text-xs font-semibold text-gray-600">Bloqueado</span>
+                    @endif
+                </div>
+
+                @if (! $groupTeamsLocked && ! $isLocked)
+                    <button
+                        type="button"
+                        id="btn-gs-toggle-all"
+                        class="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                    >
+                        Seleccionar todos
+                    </button>
+                @endif
+            </div>
+
+            <p id="gs-select-league-hint" class="py-2 text-xs text-gray-500">
+                Selecciona una Liga asociada para mostrar los equipos disponibles.
+            </p>
+
+            <p id="gs-league-empty" class="hidden py-2 text-xs text-gray-500">
+                No hay equipos activos registrados en esta liga.
+            </p>
+
+            <div id="gs-teams-grid" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                @foreach ($teams as $team)
+                    @php
+                        $isCheckedGs = in_array((int) $team->id, $selectedGroupTeamIds, true);
+                        $teamMatchesLeague = ! empty(old('league_id', $tournament?->league_id))
+                            && (empty($team->league_id) || (string) $team->league_id === (string) old('league_id', $tournament?->league_id));
+                        $shouldShowGs = $groupTeamsLocked ? $isCheckedGs : $teamMatchesLeague;
+                    @endphp
+                    <label
+                        data-gs-team-item
+                        data-team-league="{{ $team->league_id ?? '' }}"
+                        data-team-locked-selected="{{ ($groupTeamsLocked && $isCheckedGs) ? '1' : '0' }}"
+                        class="{{ $shouldShowGs ? 'flex' : 'hidden' }} items-center gap-2.5 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800 {{ ($groupTeamsLocked || $isLocked) ? 'cursor-not-allowed bg-gray-50 opacity-80' : 'cursor-pointer' }}"
+                    >
+                        <input
+                            type="checkbox"
+                            @if (! $groupTeamsLocked && ! $isLocked) name="team_ids[]" @endif
+                            value="{{ $team->id }}"
+                            data-gs-team-checkbox
+                            @checked($isCheckedGs)
+                            @disabled($groupTeamsLocked || $isLocked)
+                            class="rounded border-gray-300"
+                        >
+                        <span>{{ $team->name }}</span>
+                    </label>
+                @endforeach
+            </div>
+
+            @error('team_ids')
+                <span class="mt-2 block text-xs font-semibold text-red-700">{{ $message }}</span>
+            @enderror
+        </div>
+
+        <div class="rounded-xl border border-gray-200 bg-white p-4">
+            <label for="groups_count" class="mb-1.5 block text-xs font-bold uppercase tracking-wide text-gray-700">
+                Grupos
+            </label>
+            <select
+                id="groups_count"
+                name="groups_count"
+                @disabled($groupTeamsLocked || $isLocked)
+                class="w-48 rounded-lg border border-gray-300 px-3 py-2 text-sm {{ ($groupTeamsLocked || $isLocked) ? 'cursor-not-allowed bg-gray-100 text-gray-600' : 'bg-white text-gray-800' }}"
+            >
+                @foreach ([2, 3, 4] as $count)
+                    <option value="{{ $count }}" @selected($selectedGroupsCount === $count)>
+                        {{ $count }} grupos
+                    </option>
+                @endforeach
+            </select>
+            @if ($groupTeamsLocked || $isLocked)
+                <input type="hidden" name="groups_count" value="{{ $selectedGroupsCount }}">
+            @endif
+            @error('groups_count')
+                <span class="mt-1.5 block text-xs font-semibold text-red-700">{{ $message }}</span>
+            @enderror
+        </div>
+    </div>
 </fieldset>
 
 <script>
     (() => {
         const initTournamentLeagueFilter = () => {
             const isLocked = @json($isLocked);
+            const isGroupTeamsLocked = @json($groupTeamsLocked);
             const form = document.getElementById('tournament-form') || document.querySelector('form');
             const formatSelect = document.getElementById('format');
             const leagueSelect = document.getElementById('league_id');
@@ -447,11 +568,22 @@
             const roundsInput = document.getElementById('rounds_count');
             const statusSelect = document.getElementById('status');
             const gameTimeInput = document.getElementById('game_time');
+            const returnLegField = document.getElementById('return-leg-field');
             const returnLegInput = document.getElementById('has_return_leg');
+            const qualifiersField = document.getElementById('qualifiers-per-group-field');
+            const qualifiersInput = document.getElementById('qualifiers_per_group');
+            const gsHiddenReturnLeg = document.getElementById('gs_hidden_return_leg');
+            const gsHiddenQualifiers = document.getElementById('gs_hidden_qualifiers');
             const startDate = document.getElementById('start_date');
             const endDate = document.getElementById('end_date');
             const quadrangularInputs = document.querySelectorAll('[data-quadrangular-required]');
+            const gsPanel = document.getElementById('group-stage-panel');
+            const gsHintMsg = document.getElementById('gs-select-league-hint');
+            const gsEmptyMsg = document.getElementById('gs-league-empty');
+            const gsToggleAllBtn = document.getElementById('btn-gs-toggle-all');
+            const groupsCountSelect = document.getElementById('groups_count');
             const teamSelectorFormats = ['knockout'];
+            const maxTeamsPerGroup = 4;
             const autoTeams = {
                 quadrangular: 4,
             };
@@ -471,6 +603,71 @@
                 } else {
                     alert(message);
                 }
+            }
+
+            function getGsVisibleCheckboxes() {
+                return [...document.querySelectorAll('[data-gs-team-item]')]
+                    .filter((item) => !item.classList.contains('hidden'))
+                    .map((item) => item.querySelector('[data-gs-team-checkbox]'))
+                    .filter(Boolean);
+            }
+
+            function syncGsToggleAllLabel() {
+                if (!gsToggleAllBtn) return;
+                const boxes = getGsVisibleCheckboxes();
+                if (!boxes.length || isGroupTeamsLocked || isLocked) {
+                    gsToggleAllBtn.textContent = 'Seleccionar todos';
+                    gsToggleAllBtn.disabled = true;
+                    gsToggleAllBtn.classList.add('opacity-50', 'cursor-not-allowed');
+                    return;
+                }
+                gsToggleAllBtn.disabled = false;
+                gsToggleAllBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+                const allChecked = boxes.every((cb) => cb.checked);
+                gsToggleAllBtn.textContent = allChecked ? 'Deseleccionar todos' : 'Seleccionar todos';
+            }
+
+            function syncGroupStageTeamsByLeague(clearPrevious = false) {
+                if (isGroupTeamsLocked) {
+                    if (gsHintMsg) gsHintMsg.classList.add('hidden');
+                    if (gsEmptyMsg) gsEmptyMsg.classList.add('hidden');
+                    syncGsToggleAllLabel();
+                    return;
+                }
+
+                const leagueId = String(leagueSelect?.value || '').trim();
+                const hasLeague = leagueId !== '';
+                let visibleCount = 0;
+
+                document.querySelectorAll('[data-gs-team-item]').forEach((item) => {
+                    const teamLeague = String(item.dataset.teamLeague ?? '').trim();
+                    const matchesLeague = hasLeague && (teamLeague === '' || teamLeague === leagueId);
+
+                    item.classList.toggle('hidden', !matchesLeague);
+                    item.classList.toggle('flex', matchesLeague);
+
+                    const cb = item.querySelector('[data-gs-team-checkbox]');
+                    if (cb) {
+                        cb.disabled = isLocked || !matchesLeague;
+                        if (!matchesLeague || clearPrevious) {
+                            cb.checked = false;
+                        }
+                    }
+
+                    if (matchesLeague) {
+                        visibleCount++;
+                    }
+                });
+
+                if (gsHintMsg) {
+                    gsHintMsg.classList.toggle('hidden', hasLeague);
+                }
+
+                if (gsEmptyMsg) {
+                    gsEmptyMsg.classList.toggle('hidden', !hasLeague || visibleCount > 0);
+                }
+
+                syncGsToggleAllLabel();
             }
 
             function syncTeamFields() {
@@ -571,6 +768,7 @@
                 const value = formatSelect?.value ?? '';
                 const isQuadrangular = value === 'quadrangular';
                 const isRelampago = value === 'knockout';
+                const isGroupStage = value === 'group_stage';
                 const showRounds = ['knockout', 'cup'].includes(value);
 
                 if (statusSelect) {
@@ -601,31 +799,72 @@
                 }
 
                 if (returnLegInput) {
-                    returnLegInput.disabled = isLocked || isRelampago;
-                    if (isRelampago) {
+                    returnLegInput.disabled = isLocked || isRelampago || isGroupStage;
+                    if (isRelampago || isGroupStage) {
                         returnLegInput.checked = false;
                     }
                 }
 
                 if (startDate && endDate) {
-                    startDate.required = isQuadrangular || isRelampago;
-                    endDate.required = isQuadrangular || isRelampago;
+                    startDate.required = isQuadrangular || isRelampago || isGroupStage;
+                    endDate.required = isQuadrangular || isRelampago || isGroupStage;
                     endDate.readOnly = isQuadrangular;
                     if (isQuadrangular) {
                         endDate.value = startDate.value;
                     }
                 }
 
+                if (teamsCount) {
+                    teamsCount.required = !isGroupStage;
+                    if (!isLocked && autoTeams[value] && (!teamsCount.value || isQuadrangular)) {
+                        teamsCount.value = autoTeams[value];
+                    }
+                }
+
                 fields.forEach((field) => {
-                    const visible = (field.dataset.formatFields ?? '').split(' ').includes(value);
+                    const visible = (field.dataset.formatFields ?? '').split(' ').filter(Boolean).includes(value);
                     field.classList.toggle('hidden', !visible);
                 });
 
-                if (!isLocked && teamsCount && autoTeams[value] && (!teamsCount.value || isQuadrangular)) {
-                    teamsCount.value = autoTeams[value];
+                if (returnLegField) {
+                    const hideReturnLeg = isGroupStage || isRelampago;
+                    returnLegField.classList.toggle('hidden', hideReturnLeg);
+                    returnLegField.querySelectorAll('input').forEach((el) => {
+                        el.disabled = isLocked || hideReturnLeg;
+                        if (hideReturnLeg && el.type === 'checkbox') {
+                            el.checked = false;
+                        }
+                    });
+                }
+
+                if (qualifiersField) {
+                    qualifiersField.classList.toggle('hidden', isGroupStage);
+                    if (qualifiersInput) {
+                        qualifiersInput.disabled = isLocked || isGroupStage;
+                        if (isGroupStage && !qualifiersInput.value) {
+                            qualifiersInput.value = '2';
+                        }
+                    }
+                }
+
+                if (gsHiddenReturnLeg) {
+                    gsHiddenReturnLeg.disabled = !isGroupStage;
+                    gsHiddenReturnLeg.value = '0';
+                }
+
+                if (gsHiddenQualifiers) {
+                    gsHiddenQualifiers.disabled = !isGroupStage;
+                    if (isGroupStage) {
+                        gsHiddenQualifiers.value = qualifiersInput?.value || '2';
+                    }
+                }
+
+                if (gsPanel) {
+                    gsPanel.classList.toggle('hidden', !isGroupStage);
                 }
 
                 filterTeamsByLeague();
+                syncGroupStageTeamsByLeague(false);
             }
 
             const semifinal1 = document.querySelector('[name="semifinal_1_time"]');
@@ -672,6 +911,24 @@
                 return;
             }
 
+            gsToggleAllBtn?.addEventListener('click', () => {
+                if (isGroupTeamsLocked) return;
+                const boxes = getGsVisibleCheckboxes();
+                if (!boxes.length) return;
+                const shouldCheck = !boxes.every((cb) => cb.checked);
+                boxes.forEach((cb) => {
+                    cb.checked = shouldCheck;
+                });
+                syncGsToggleAllLabel();
+            });
+
+            document.addEventListener('change', (e) => {
+                if (e.target.matches?.('[data-gs-team-checkbox]')) {
+                    hideError();
+                    syncGsToggleAllLabel();
+                }
+            });
+
             teamOptions.forEach((option) => {
                 const checkbox = option.querySelector('input[type="checkbox"]');
                 checkbox?.addEventListener('change', () => {
@@ -688,6 +945,7 @@
             leagueSelect?.addEventListener('change', () => {
                 hideError();
                 filterTeamsByLeague();
+                syncGroupStageTeamsByLeague(true);
             });
             leagueSelect?.addEventListener('input', () => {
                 hideError();
@@ -727,6 +985,31 @@
                     if (expectedTeams > 0 && checkedTeams.length !== expectedTeams) {
                         event.preventDefault();
                         showError(`Debes seleccionar exactamente ${expectedTeams} equipos participantes.`);
+                    }
+                    return;
+                }
+
+                if (formatSelect?.value === 'group_stage' && !isGroupTeamsLocked) {
+                    const checkedCount = [...document.querySelectorAll('[data-gs-team-checkbox]:checked')].length;
+                    const gCount = Number(groupsCountSelect?.value || 2);
+                    const minAllowedTeams = gCount * 2;
+                    const maxAllowedTeams = gCount * maxTeamsPerGroup;
+
+                    if (checkedCount === 0 || checkedCount % 2 !== 0) {
+                        event.preventDefault();
+                        showError('En Fase de grupos debes seleccionar una cantidad par de equipos.');
+                        return;
+                    }
+
+                    if (checkedCount > maxAllowedTeams) {
+                        event.preventDefault();
+                        showError(`En Fase de grupos se aceptan como máximo ${maxTeamsPerGroup} equipos por grupo (máximo ${maxAllowedTeams} equipos para ${gCount} grupos).`);
+                        return;
+                    }
+
+                    if (checkedCount < minAllowedTeams || checkedCount % gCount !== 0) {
+                        event.preventDefault();
+                        showError(`Selecciona una cantidad de equipos divisible exactamente entre ${gCount} grupos (mínimo ${minAllowedTeams} y máximo ${maxAllowedTeams}).`);
                     }
                 }
             });

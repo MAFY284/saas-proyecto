@@ -19,6 +19,8 @@ use Illuminate\Validation\ValidationException;
 
 class TournamentController extends Controller
 {
+    private const MAX_TEAMS_PER_GROUP = 4;
+
     public function index()
     {
         $tournaments = Tournament::with(['league', 'quadrangularFinal.localTeam', 'quadrangularFinal.visitorTeam'])
@@ -50,13 +52,16 @@ class TournamentController extends Controller
     public function store(Request $request, TorneoRelampagoService $relampagoService)
     {
         $today = now('America/Mexico_City')->toDateString();
+        $isGroupStage = $request->input('format') === 'group_stage';
 
         $request->validate([
-            'start_date' => ['nullable', 'date', 'after_or_equal:' . $today],
-            'end_date' => ['nullable', 'date', 'after_or_equal:' . $today, 'after_or_equal:start_date'],
+            'start_date' => [$isGroupStage ? 'required' : 'nullable', 'date', 'after_or_equal:' . $today],
+            'end_date' => [$isGroupStage ? 'required' : 'nullable', 'date', 'after_or_equal:' . $today, 'after_or_equal:start_date'],
         ], [
+            'start_date.required' => 'La fecha de inicio es obligatoria.',
             'start_date.date' => 'La fecha de inicio no es válida.',
             'start_date.after_or_equal' => 'La fecha de inicio debe ser hoy o posterior.',
+            'end_date.required' => 'La fecha de fin es obligatoria.',
             'end_date.date' => 'La fecha de fin no es válida.',
             'end_date.after_or_equal' => 'La fecha de fin debe ser hoy o posterior.',
         ]);
@@ -92,6 +97,23 @@ class TournamentController extends Controller
             $data['teams_count'] = count($selectedTeams);
         }
 
+        if ($data['format'] === 'group_stage') {
+            $selectedGroupTeams = array_values(array_unique(array_filter(
+                array_map('intval', (array) $request->input('team_ids', [])),
+                fn ($id) => $id > 0
+            )));
+            if (count($selectedGroupTeams) >= 2) {
+                $data['teams_count'] = count($selectedGroupTeams);
+            }
+            if (empty($data['groups_count'])) {
+                $data['groups_count'] = 2;
+            }
+            if (empty($data['qualifiers_per_group'])) {
+                $data['qualifiers_per_group'] = 2;
+            }
+            $data['has_return_leg'] = false;
+        }
+
         if ($data['format'] !== 'quadrangular') {
             DB::transaction(function () use ($data, $request, $relampagoService) {
                 $tournament = Tournament::create($data);
@@ -106,6 +128,8 @@ class TournamentController extends Controller
                         $startTime,
                         (int) $request->input('match_duration', 40)
                     );
+                } elseif ($tournament->format === 'group_stage') {
+                    $this->syncGroupStageTeams($request, $tournament);
                 }
             });
         } else {
@@ -361,6 +385,27 @@ class TournamentController extends Controller
                     );
                 }
             });
+        } elseif ($data['format'] === 'group_stage') {
+            $hasExistingGroupTeams = Schema::hasTable('tournament_teams')
+                && DB::table('tournament_teams')->where('tournament_id', $tournament->id)->exists();
+
+            if ($hasExistingGroupTeams && $tournament->groups_count) {
+                $data['groups_count'] = (int) $tournament->groups_count;
+            }
+
+            $selectedGroupTeams = array_values(array_unique(array_filter(
+                array_map('intval', (array) $request->input('team_ids', [])),
+                fn ($id) => $id > 0
+            )));
+            if (count($selectedGroupTeams) >= 2) {
+                $data['teams_count'] = count($selectedGroupTeams);
+            }
+            $data['has_return_leg'] = false;
+
+            DB::transaction(function () use ($request, $tournament, $data) {
+                $tournament->update($data);
+                $this->syncGroupStageTeams($request, $tournament);
+            });
         } else {
             $tournament->update($data);
         }
@@ -452,17 +497,79 @@ class TournamentController extends Controller
             ->with('success', $message);
     }
 
+    private function syncGroupStageTeams(Request $request, Tournament $tournament): void
+    {
+        if (! Schema::hasTable('tournament_teams')) {
+            return;
+        }
+
+        $alreadyHasTeams = DB::table('tournament_teams')
+            ->where('tournament_id', $tournament->id)
+            ->exists();
+
+        if ($alreadyHasTeams) {
+            return;
+        }
+
+        $teamIds = collect($request->input('team_ids', []))
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values();
+
+        if ($teamIds->isEmpty()) {
+            return;
+        }
+
+        $now = now();
+        foreach ($teamIds as $teamId) {
+            DB::table('tournament_teams')->updateOrInsert(
+                [
+                    'tournament_id' => $tournament->id,
+                    'team_id' => $teamId,
+                ],
+                [
+                    'group_name' => null,
+                    'points' => 0,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]
+            );
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */
     private function validatedData(Request $request, ?Tournament $tournament = null): array
     {
         $isRelampago = $request->input('format') === 'knockout';
+        $isGroupStage = $request->input('format') === 'group_stage';
+        $hasExistingGroupTeams = $tournament?->exists
+            && Schema::hasTable('tournament_teams')
+            && DB::table('tournament_teams')->where('tournament_id', $tournament->id)->exists();
+
+        if ($hasExistingGroupTeams && $isGroupStage && ! $request->filled('groups_count') && $tournament->groups_count) {
+            $request->merge(['groups_count' => (int) $tournament->groups_count]);
+        }
+
+        if ($isGroupStage && ! $request->filled('groups_count')) {
+            $request->merge(['groups_count' => 2]);
+        }
+
+        if ($isGroupStage && ! $request->filled('qualifiers_per_group')) {
+            $request->merge(['qualifiers_per_group' => 2]);
+        }
+
+        if ($isGroupStage && ! $request->has('has_return_leg')) {
+            $request->merge(['has_return_leg' => 0]);
+        }
+
         $allowedStatuses = $isRelampago
             ? ['draft']
             : array_keys(Tournament::STATUSES);
 
-        return $request->validate([
+        $data = $request->validate([
             'league_id' => [
                 'required',
                 'integer',
@@ -479,7 +586,7 @@ class TournamentController extends Controller
             'groups_count' => ['nullable', 'integer', 'min:1', 'max:32'],
             'qualifiers_per_group' => ['nullable', 'integer', 'min:1', 'max:32'],
             'rounds_count' => ['nullable', 'integer', 'min:1', 'max:20'],
-            'has_return_leg' => ['required', 'boolean'],
+            'has_return_leg' => [$isGroupStage ? 'nullable' : 'required', 'boolean'],
             'status' => ['required', Rule::in($allowedStatuses)],
             'team_ids' => [Rule::requiredIf($isRelampago), 'array', 'min:2'],
             'team_ids.*' => [
@@ -531,6 +638,65 @@ class TournamentController extends Controller
             'field_ids.*.exists' => 'Una de las canchas seleccionadas no es válida.',
             'game_time.date_format' => 'La hora de juego debe tener el formato HH:MM.',
         ]);
+
+        if ($isGroupStage) {
+            $data['has_return_leg'] = (bool) ($data['has_return_leg'] ?? false);
+
+            $selectedIds = collect($request->input('team_ids', []))
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn ($id) => $id > 0)
+                ->unique()
+                ->values();
+
+            $teamsCount = $selectedIds->isNotEmpty()
+                ? $selectedIds->count()
+                : ($request->filled('teams_count') ? (int) $request->input('teams_count') : null);
+
+            $groupsCount = $hasExistingGroupTeams && $tournament?->groups_count
+                ? (int) $tournament->groups_count
+                : ($request->filled('groups_count') ? (int) $request->input('groups_count') : 2);
+
+            $qualifiers = $request->filled('qualifiers_per_group') ? (int) $request->input('qualifiers_per_group') : 2;
+            $errors = [];
+
+            if (! $hasExistingGroupTeams) {
+                if ($selectedIds->isEmpty()) {
+                    $errors['team_ids'] = ['En Fase de grupos debes seleccionar al menos 2 equipos participantes.'];
+                } elseif ($selectedIds->count() < 2 || $selectedIds->count() % 2 !== 0) {
+                    $errors['team_ids'] = ['En Fase de grupos debes seleccionar una cantidad par de equipos.'];
+                }
+            }
+
+            if ($groupsCount < 2) {
+                $errors['groups_count'] = ['En Fase de grupos debes indicar al menos 2 grupos.'];
+            }
+
+            if ($teamsCount && $groupsCount >= 2) {
+                $maxAllowedTeams = $groupsCount * self::MAX_TEAMS_PER_GROUP;
+                if ($teamsCount < $groupsCount * 2) {
+                    $errors['team_ids'] = ["La cantidad de equipos ({$teamsCount}) es insuficiente para repartir en {$groupsCount} grupos."];
+                } elseif ($teamsCount > $maxAllowedTeams) {
+                    $errors['team_ids'] = ['En Fase de grupos se aceptan como máximo ' . self::MAX_TEAMS_PER_GROUP . " equipos por grupo (máximo {$maxAllowedTeams} equipos para {$groupsCount} grupos)."];
+                } elseif ($teamsCount % $groupsCount !== 0) {
+                    $errors['team_ids'] = ["La cantidad de equipos ({$teamsCount}) debe ser divisible exactamente entre {$groupsCount} grupos."];
+                }
+            }
+
+            if ($qualifiers < 1) {
+                $errors['qualifiers_per_group'] = ['En Fase de grupos debes indicar cuántos equipos clasifican por grupo.'];
+            }
+
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
+        }
+
+        if (! $isGroupStage) {
+            $data['groups_count'] = null;
+            $data['qualifiers_per_group'] = null;
+        }
+
+        return $data;
     }
 
     private function validatedSchedule(Request $request): array
@@ -649,7 +815,13 @@ class TournamentController extends Controller
             $matchIds = Game::whereIn('tournament_id', $ids)->pluck('id');
 
             if ($matchIds->isNotEmpty() && Schema::hasTable('referee_cards')) {
-                DB::table('referee_cards')->whereIn('match_id', $matchIds)->delete();
+                $cardIds = DB::table('referee_cards')->whereIn('match_id', $matchIds)->pluck('id');
+                if ($cardIds->isNotEmpty() && Schema::hasTable('referee_card_players')) {
+                    DB::table('referee_card_players')->whereIn('referee_card_id', $cardIds)->delete();
+                }
+                if ($cardIds->isNotEmpty()) {
+                    DB::table('referee_cards')->whereIn('id', $cardIds)->delete();
+                }
             }
 
             if ($matchIds->isNotEmpty()) {
