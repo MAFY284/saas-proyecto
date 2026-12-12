@@ -82,6 +82,63 @@ class MatchFilterTest extends TestCase
             ->assertSee('Cuartos de final · Jornada 1');
     }
 
+    public function test_un_partido_programado_no_guarda_goles(): void
+    {
+        $user = User::factory()->create();
+        $context = $this->makeContext();
+        $game = $context['gameCuartos'];
+
+        $this->actingAs($user)
+            ->put(route('matches.update', $game), $this->scorePayload($game, 'scheduled', 3, 2))
+            ->assertRedirect(route('matches.index'));
+
+        $game->refresh();
+
+        $this->assertSame('scheduled', $game->status);
+        $this->assertSame(0, $game->local_goals);
+        $this->assertSame(0, $game->visitor_goals);
+        $this->assertSame('—', $game->scoreLabel());
+    }
+
+    public function test_un_partido_finalizado_si_guarda_goles(): void
+    {
+        $user = User::factory()->create();
+        $context = $this->makeContext();
+        $game = $context['gameCuartos'];
+
+        $this->actingAs($user)
+            ->put(route('matches.update', $game), $this->scorePayload($game, 'finished', 2, 1))
+            ->assertRedirect(route('matches.index'));
+
+        $game->refresh();
+
+        $this->assertSame('finished', $game->status);
+        $this->assertSame(2, $game->local_goals);
+        $this->assertSame(1, $game->visitor_goals);
+        $this->assertSame('2 - 1', $game->scoreLabel());
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function scorePayload(Game $game, string $status, int $localGoals, int $visitorGoals): array
+    {
+        $game->loadMissing(['localTeam', 'visitorTeam', 'field']);
+
+        return [
+            'tournament_id' => $game->tournament_id,
+            'local_team_name' => $game->localTeam->name,
+            'visitor_team_name' => $game->visitorTeam->name,
+            'field_name' => $game->field->name,
+            'date_time' => $game->date_time->format('Y-m-d\TH:i'),
+            'local_goals' => $localGoals,
+            'visitor_goals' => $visitorGoals,
+            'matchday' => $game->matchday,
+            'status' => $status,
+            'notes' => '',
+        ];
+    }
+
     /**
      * @return array<string, mixed>
      */
