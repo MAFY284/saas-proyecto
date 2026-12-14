@@ -28,7 +28,6 @@
     $lockedStatuses = ['active', 'finished'];
     $isLocked = in_array($tournament?->status ?? null, $lockedStatuses, true);
     $currentStatus = $tournament?->exists ? ($tournament->status ?? 'draft') : 'draft';
-    $draftLabel = $statuses['draft'] ?? 'Borrador';
     $fieldClass = 'w-full rounded-lg border border-gray-300 bg-white px-[0.7rem] py-[0.55rem] font-sans focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-500';
 
     $selectedGroupsCount = $groupTeamsLocked && $tournament?->groups_count
@@ -42,7 +41,7 @@
     @method('PUT')
 @endif
 
-{{-- Valores por defecto cuando se selecciona Fase de grupos y esos campos están ocultos --}}
+{{-- Valores por defecto únicamente cuando se selecciona Fase de grupos --}}
 <input
     id="gs_hidden_return_leg"
     type="hidden"
@@ -113,7 +112,6 @@
                 maxlength="50"
                 placeholder="Ej. 2026-I"
                 value="{{ old('season', $tournament?->season) }}"
-                required
                 @disabled($isLocked)
                 class="{{ $fieldClass }}"
             >
@@ -142,7 +140,7 @@
             @enderror
         </div>
 
-        <div data-format-fields="league knockout cup quadrangular">
+        <div id="teams-count-field">
             <label for="teams_count" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Número de equipos</label>
             <input
                 id="teams_count"
@@ -152,7 +150,7 @@
                 max="128"
                 value="{{ old('teams_count', $tournament?->teams_count) }}"
                 placeholder="Ej. 16"
-                @disabled($isLocked)
+                @disabled($isLocked || $selectedFormat === 'group_stage')
                 class="{{ $fieldClass }}"
             >
             @error('teams_count')
@@ -161,7 +159,7 @@
         </div>
 
         <div id="return-leg-field" data-format-fields="league knockout cup quadrangular" class="hidden">
-            <input type="hidden" name="has_return_leg" value="0">
+            <input id="has_return_leg_fallback" type="hidden" name="has_return_leg" value="0" @disabled($selectedFormat === 'group_stage')>
             <label class="inline-flex items-center gap-2 pt-7 text-[0.9rem] font-semibold text-gray-700">
                 <input
                     id="has_return_leg"
@@ -169,7 +167,7 @@
                     type="checkbox"
                     value="1"
                     class="rounded border-gray-300"
-                    @disabled($isLocked)
+                    @disabled($isLocked || $selectedFormat === 'group_stage')
                     @checked((string) old('has_return_leg', $tournament?->has_return_leg ?? false) === '1')
                 >
                 Partidos de ida y vuelta
@@ -217,10 +215,23 @@
             @enderror
         </div>
 
-        {{-- Espaciador tras fechas para que Equipo 1 baje a su propia fila --}}
-        <div class="hidden xl:block"></div>
+        {{-- Espaciador tras fechas para que el Estado de Fase de grupos caiga en la primera columna debajo de Tipo de torneo --}}
+        <div data-format-fields="group_stage" class="hidden xl:block"></div>
 
-        <div id="qualifiers-per-group-field" data-format-fields="" class="hidden">
+        {{-- Estado exclusivo para Fase de grupos en su posición original --}}
+        <div data-format-fields="group_stage" class="hidden">
+            <label for="status_group_stage" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Estado</label>
+            <select id="status_group_stage" name="status" required disabled class="{{ $fieldClass }}">
+                @foreach ($statuses as $value => $label)
+                    <option value="{{ $value }}" @selected(old('status', $currentStatus) === $value)>{{ $label }}</option>
+                @endforeach
+            </select>
+            @error('status')
+                <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
+            @enderror
+        </div>
+
+        <div id="qualifiers-per-group-field" class="hidden">
             <label for="qualifiers_per_group" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Clasificados por grupo</label>
             <input
                 id="qualifiers_per_group"
@@ -233,7 +244,6 @@
                 @disabled($isLocked)
                 class="{{ $fieldClass }}"
             >
-            <span class="mt-1.5 block text-xs text-gray-500">Cuántos equipos avanzan de cada grupo.</span>
             @error('qualifiers_per_group')
                 <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
             @enderror
@@ -433,7 +443,8 @@
             </div>
         </div>
 
-        <div class="col-span-full">
+        {{-- Estado original para Liga, Relámpago, Copa y Cuadrangular --}}
+        <div id="default-status-container" class="col-span-full">
             <div class="max-w-md">
                 <label for="status" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Estado</label>
                 <select id="status" name="status" required class="{{ $fieldClass }}">
@@ -564,11 +575,15 @@
             const fieldOptions = [...document.querySelectorAll('[data-field-option]')];
             const noTeamsMsg = document.getElementById('relampago-no-teams');
             const noTeamFieldsMsg = document.getElementById('no-team-fields');
+            const teamsCountBox = document.getElementById('teams-count-field');
             const teamsCount = document.getElementById('teams_count');
             const roundsInput = document.getElementById('rounds_count');
+            const defaultStatusContainer = document.getElementById('default-status-container');
             const statusSelect = document.getElementById('status');
+            const groupStageStatusSelect = document.getElementById('status_group_stage');
             const gameTimeInput = document.getElementById('game_time');
             const returnLegField = document.getElementById('return-leg-field');
+            const returnLegFallback = document.getElementById('has_return_leg_fallback');
             const returnLegInput = document.getElementById('has_return_leg');
             const qualifiersField = document.getElementById('qualifiers-per-group-field');
             const qualifiersInput = document.getElementById('qualifiers_per_group');
@@ -771,13 +786,25 @@
                 const isGroupStage = value === 'group_stage';
                 const showRounds = ['knockout', 'cup'].includes(value);
 
+                if (defaultStatusContainer) {
+                    defaultStatusContainer.classList.toggle('hidden', isGroupStage);
+                }
+
                 if (statusSelect) {
+                    statusSelect.disabled = isLocked || isGroupStage;
                     [...statusSelect.options].forEach((option) => {
                         option.disabled = isRelampago && option.value !== 'draft';
                     });
 
                     if (isRelampago) {
                         statusSelect.value = 'draft';
+                    }
+                }
+
+                if (groupStageStatusSelect) {
+                    groupStageStatusSelect.disabled = isLocked || !isGroupStage;
+                    if (isGroupStage && statusSelect) {
+                        groupStageStatusSelect.value = statusSelect.value;
                     }
                 }
 
@@ -798,10 +825,15 @@
                     gameTimeInput.required = isRelampago;
                 }
 
-                if (returnLegInput) {
-                    returnLegInput.disabled = isLocked || isRelampago || isGroupStage;
-                    if (isRelampago || isGroupStage) {
-                        returnLegInput.checked = false;
+                if (teamsCountBox) {
+                    teamsCountBox.classList.toggle('hidden', isGroupStage);
+                }
+
+                if (teamsCount) {
+                    teamsCount.disabled = isLocked || isGroupStage;
+                    teamsCount.required = !isGroupStage;
+                    if (!isLocked && !isGroupStage && autoTeams[value] && (!teamsCount.value || isQuadrangular)) {
+                        teamsCount.value = autoTeams[value];
                     }
                 }
 
@@ -814,33 +846,29 @@
                     }
                 }
 
-                if (teamsCount) {
-                    teamsCount.required = !isGroupStage;
-                    if (!isLocked && autoTeams[value] && (!teamsCount.value || isQuadrangular)) {
-                        teamsCount.value = autoTeams[value];
-                    }
-                }
-
                 fields.forEach((field) => {
                     const visible = (field.dataset.formatFields ?? '').split(' ').filter(Boolean).includes(value);
                     field.classList.toggle('hidden', !visible);
                 });
 
                 if (returnLegField) {
-                    const hideReturnLeg = isGroupStage || isRelampago;
-                    returnLegField.classList.toggle('hidden', hideReturnLeg);
-                    returnLegField.querySelectorAll('input').forEach((el) => {
-                        el.disabled = isLocked || hideReturnLeg;
-                        if (hideReturnLeg && el.type === 'checkbox') {
-                            el.checked = false;
+                    const showReturnLeg = !isGroupStage;
+                    returnLegField.classList.toggle('hidden', !showReturnLeg);
+                    if (returnLegFallback) {
+                        returnLegFallback.disabled = isLocked || isGroupStage;
+                    }
+                    if (returnLegInput) {
+                        returnLegInput.disabled = isLocked || isGroupStage || isRelampago;
+                        if (isRelampago || isGroupStage) {
+                            returnLegInput.checked = false;
                         }
-                    });
+                    }
                 }
 
                 if (qualifiersField) {
-                    qualifiersField.classList.toggle('hidden', isGroupStage);
+                    qualifiersField.classList.add('hidden');
                     if (qualifiersInput) {
-                        qualifiersInput.disabled = isLocked || isGroupStage;
+                        qualifiersInput.disabled = isLocked || !isGroupStage;
                         if (isGroupStage && !qualifiersInput.value) {
                             qualifiersInput.value = '2';
                         }
