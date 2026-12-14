@@ -586,7 +586,7 @@ class TournamentController extends Controller
             'groups_count' => ['nullable', 'integer', 'min:1', 'max:32'],
             'qualifiers_per_group' => ['nullable', 'integer', 'min:1', 'max:32'],
             'rounds_count' => ['nullable', 'integer', 'min:1', 'max:20'],
-            'has_return_leg' => [$isGroupStage ? 'nullable' : 'required', 'boolean'],
+            'has_return_leg' => ['required', 'boolean'],
             'status' => ['required', Rule::in($allowedStatuses)],
             'team_ids' => [Rule::requiredIf($isRelampago), 'array', 'min:2'],
             'team_ids.*' => [
