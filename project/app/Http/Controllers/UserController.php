@@ -42,7 +42,20 @@ class UserController extends Controller
             ->paginate(8)
             ->withQueryString();
 
-        return view('users.index', compact('users', 'search'));
+        $canWrite = $request->user()->canAccess('users', true);
+        $canDelete = $request->user()->canAccessAction('users', 'delete');
+        $canSelect = $canWrite || $canDelete;
+        $viewData = compact('users', 'search', 'canWrite', 'canDelete', 'canSelect');
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'rows' => view('users.rows', $viewData)->render(),
+                'pagination' => view('pagination.header', ['paginator' => $users])->render(),
+                'total' => $users->total(),
+            ]);
+        }
+
+        return view('users.index', $viewData);
     }
 
     public function create()
@@ -135,20 +148,27 @@ class UserController extends Controller
     {
         $data = $request->validate([
             'ids' => ['required', 'array', 'min:1'],
-            'ids.*' => ['integer', 'exists:users,id'],
+            'ids.*' => ['required', 'integer', 'distinct', 'exists:users,id'],
         ], [
             'ids.required' => 'Selecciona al menos un usuario.',
             'ids.min' => 'Selecciona al menos un usuario.',
         ]);
 
-        $count = count($data['ids']);
+        $actor = $request->user();
+        $count = DB::transaction(function () use ($data, $actor): int {
+            $users = User::query()->whereKey($data['ids'])->orderBy('id')->lockForUpdate()->get();
 
-        return back()->with(
-            'status',
-            $count === 1
-                ? 'Proceso ejecutado para 1 usuario.'
-                : "Proceso ejecutado para {$count} usuarios."
-        );
+            abort_if($users->contains(fn (User $target) => $target->is($actor)
+                || $target->isBootstrapAdmin() || ! $actor->canManageAccount($target)), 403);
+
+            return User::query()->whereKey($users->modelKeys())->where('is_active', true)->update(['is_active' => false]);
+        }, 3);
+
+        return to_route($actor->canAccess('users') ? 'users.index' : 'home')->with('status', match ($count) {
+            0 => 'Los usuarios seleccionados ya estaban inactivos.',
+            1 => 'Usuario desactivado.',
+            default => "{$count} usuarios desactivados.",
+        });
     }
 
     /**

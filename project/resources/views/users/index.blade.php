@@ -3,15 +3,8 @@
 @section('title', 'Usuarios')
 @section('module', 'Usuarios')
 
-@php
-    $canWrite = auth()->user()->canAccess('users', true);
-    $canCreate = auth()->user()->canAccessAction('users', 'create');
-    $canDelete = auth()->user()->canAccessAction('users', 'delete');
-    $canSelect = $canWrite || $canDelete;
-@endphp
-
 @section('header-search')
-    <form method="GET" action="{{ route('users.index') }}" role="search">
+    <form method="GET" action="{{ route('users.index') }}" role="search" data-users-search>
         <label for="crud-search" class="sr-only">Buscar usuarios</label>
         <div class="relative">
             <svg
@@ -31,13 +24,14 @@
                 name="q"
                 value="{{ $search }}"
                 placeholder="Buscar..."
+                maxlength="100"
                 class="w-full rounded-lg border border-gray-300 py-2 pr-3 pl-9 text-sm text-gray-800 placeholder:text-gray-400 focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600"
             >
         </div>
     </form>
 @endsection
 
-@if ($canCreate)
+@if (auth()->user()->canAccessAction('users', 'create'))
 @section('actions')
     <a
         href="{{ route('users.create') }}"
@@ -87,8 +81,9 @@
                     formaction="{{ route('users.process') }}"
                     id="process-selected"
                     class="block w-full cursor-pointer border-0 bg-transparent px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
+                    onclick="return confirm('¿Desactivar los usuarios seleccionados?')"
                 >
-                    Ejecutar proceso
+                    Desactivar seleccionados
                 </button>
             @endif
         </div>
@@ -98,10 +93,15 @@
 @endif
 
 @section('header-right')
-    @include('pagination.header', ['paginator' => $users])
+    <div data-users-search-pagination>
+        @include('pagination.header', ['paginator' => $users])
+    </div>
 @endsection
 
 @section('content')
+    <p class="sr-only" role="status" data-users-search-status></p>
+    <p class="mb-4 text-sm text-red-700" role="alert" data-users-search-error hidden>No se pudo actualizar la búsqueda. Pulsa Enter para reintentar.</p>
+
     @if ($canSelect)
         <form id="bulk-form" method="POST">
             @csrf
@@ -130,136 +130,13 @@
                     <th class="px-3 py-3">Fecha de creación</th>
                 </tr>
             </thead>
-            <tbody>
-                @forelse ($users as $user)
-                    @php
-                        $canEditUser = $canWrite && auth()->user()->canManageAccount($user);
-                        $canSelectUser = $canSelect && auth()->user()->canManageAccount($user) && ! $user->isBootstrapAdmin() && ! $user->is(auth()->user());
-                    @endphp
-                    <tr
-                        @if ($canEditUser)
-                            data-edit-url="{{ route('users.edit', $user) }}"
-                        @endif
-                        class="user-row border-b border-gray-100 {{ $canEditUser ? 'cursor-pointer hover:bg-gray-50' : '' }}"
-                    >
-                        @if ($canSelect)
-                            <td class="px-3 py-3" onclick="event.stopPropagation()">
-                                @if ($canSelectUser)
-                                    <input
-                                        form="bulk-form"
-                                        type="checkbox"
-                                        name="ids[]"
-                                        value="{{ $user->id }}"
-                                        class="row-check rounded border-gray-300"
-                                    >
-                                @endif
-                            </td>
-                        @endif
-                        <td class="px-3 py-3">
-                            <x-user-avatar :user="$user" size="sm" />
-                        </td>
-                        <td class="px-3 py-3 font-medium text-gray-800">{{ $user->name }}</td>
-                        <td class="px-3 py-3 text-gray-600">{{ $user->email }}</td>
-                        <td class="px-3 py-3">
-                            @if ($user->isAdmin())
-                                <span class="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 border border-blue-200">
-                                    Administrador
-                                </span>
-                            @else
-                                <span class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">
-                                    Usuario
-                                </span>
-                            @endif
-                        </td>
-                        <td class="px-3 py-3 text-gray-600">
-                            {{ $user->participantTypesLabel() }}
-                        </td>
-                        <td class="px-3 py-3 text-gray-600">{{ $user->created_at?->format('d/m/Y H:i') }}</td>
-                    </tr>
-                @empty
-                    <tr>
-                        <td colspan="{{ $canSelect ? 7 : 6 }}" class="px-3 py-8 text-center text-gray-500">No hay usuarios registrados.</td>
-                    </tr>
-                @endforelse
+            <tbody data-users-search-results>
+                @include('users.rows')
             </tbody>
         </table>
     </div>
 @endsection
 
-@if ($canWrite || $canDelete)
-@push('scripts')
-    <script>
-        const selectAll = document.getElementById('select-all');
-        const checks = () => [...document.querySelectorAll('.row-check:not(:disabled)')];
-        const bulkMenu = document.getElementById('bulk-menu');
-        const bulkToggle = document.getElementById('bulk-menu-toggle');
-        const bulkPanel = document.getElementById('bulk-menu-panel');
-
-        function selectedChecks() {
-            return checks().filter((input) => input.checked);
-        }
-
-        function setBulkMenuOpen(open) {
-            if (!bulkPanel || !bulkToggle) {
-                return;
-            }
-
-            bulkPanel.classList.toggle('hidden', !open);
-            bulkToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        }
-
-        function refreshActions() {
-            const count = selectedChecks().length;
-
-            if (bulkMenu) {
-                const hasSelection = count > 0;
-                bulkMenu.hidden = !hasSelection;
-                bulkMenu.classList.toggle('hidden', !hasSelection);
-
-                if (!hasSelection) {
-                    setBulkMenuOpen(false);
-                }
-            }
-
-            if (selectAll) {
-                const enabled = checks();
-                selectAll.checked = enabled.length > 0 && enabled.every((input) => input.checked);
-            }
-        }
-
-        bulkToggle?.addEventListener('click', (event) => {
-            event.stopPropagation();
-            setBulkMenuOpen(bulkPanel.classList.contains('hidden'));
-        });
-
-        document.addEventListener('click', (event) => {
-            if (bulkMenu && !bulkMenu.contains(event.target)) {
-                setBulkMenuOpen(false);
-            }
-        });
-
-        selectAll?.addEventListener('change', () => {
-            checks().forEach((input) => {
-                input.checked = selectAll.checked;
-            });
-            refreshActions();
-        });
-
-        document.querySelectorAll('.row-check').forEach((input) => {
-            input.addEventListener('change', refreshActions);
-        });
-
-        document.querySelectorAll('.user-row[data-edit-url]').forEach((row) => {
-            row.addEventListener('click', (event) => {
-                if (event.target.closest('input')) {
-                    return;
-                }
-
-                window.location.href = row.dataset.editUrl;
-            });
-        });
-
-        refreshActions();
-    </script>
-@endpush
+@if ($canSelect)
+    @include('layouts.partials.crud-bulk-scripts')
 @endif

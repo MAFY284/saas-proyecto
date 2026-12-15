@@ -48,6 +48,11 @@
                 if (bulkMenu && !bulkMenu.contains(event.target)) {
                     setBulkMenuOpen(false);
                 }
+
+                const row = event.target.closest('[data-edit-url]');
+                if (row && !event.target.closest('input')) {
+                    window.location.href = row.dataset.editUrl;
+                }
             });
 
             selectAll?.addEventListener('change', () => {
@@ -57,20 +62,13 @@
                 refreshActions();
             });
 
-            document.querySelectorAll('.row-check').forEach((input) => {
-                input.addEventListener('change', refreshActions);
+            document.addEventListener('change', (event) => {
+                if (event.target.matches('.row-check')) {
+                    refreshActions();
+                }
             });
 
-            document.querySelectorAll('[data-edit-url]').forEach((row) => {
-                row.addEventListener('click', (event) => {
-                    if (event.target.closest('input')) {
-                        return;
-                    }
-
-                    window.location.href = row.dataset.editUrl;
-                });
-            });
-
+            document.addEventListener('crud:results-updated', refreshActions);
             refreshActions();
         });
     </script>

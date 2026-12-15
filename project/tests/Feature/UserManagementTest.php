@@ -21,6 +21,40 @@ class UserManagementTest extends TestCase
         $this->get(route('users.create'))->assertRedirect(route('login'));
     }
 
+    public function test_la_busqueda_en_vivo_filtra_desde_una_letra_y_actualiza_la_paginacion(): void
+    {
+        $admin = User::factory()->create(['email' => User::BOOTSTRAP_ADMIN_EMAIL]);
+        User::factory()->count(8)->create(['name' => 'Ana']);
+        $other = User::factory()->create(['name' => 'Bruno', 'email' => 'bruno@demo.test']);
+        $url = route('users.index', ['q' => 'A']);
+
+        $this->actingAs($admin)->get($url)->assertOk()->assertSee('Ana')->assertDontSee($other->email);
+
+        $response = $this->getJson($url)->assertOk()->assertJsonPath('total', 9);
+        $this->assertStringContainsString('Ana', $response->json('rows'));
+        $this->assertStringNotContainsString($other->email, $response->json('rows'));
+        $this->assertStringContainsString('q=A&amp;page=2', $response->json('pagination'));
+
+        $this->getJson(route('users.index'))->assertOk()->assertJsonPath('total', 10);
+    }
+
+    public function test_el_admin_puede_desactivar_varios_usuarios_sin_eliminarlos(): void
+    {
+        $admin = User::factory()->create(['email' => User::BOOTSTRAP_ADMIN_EMAIL]);
+        $users = User::factory()->count(2)->create(['is_active' => true]);
+
+        $this->actingAs($admin)->post(route('users.process'), ['ids' => [$admin->id, $users[0]->id]])->assertForbidden();
+        $this->assertTrue($users[0]->refresh()->is_active);
+
+        $this->post(route('users.process'), ['ids' => $users->modelKeys()])
+            ->assertRedirect(route('users.index'))->assertSessionHas('status', '2 usuarios desactivados.');
+
+        foreach ($users as $user) {
+            $this->assertFalse($user->refresh()->is_active);
+        }
+        $this->assertTrue($admin->refresh()->is_active);
+    }
+
     public function test_se_puede_crear_un_usuario_con_los_campos_de_la_tabla(): void
     {
         $actor = User::factory()->create(['email' => User::BOOTSTRAP_ADMIN_EMAIL]);

@@ -39,6 +39,7 @@ class Permission extends Model
         'matchdays' => 'Jornadas',
         'fields' => 'Canchas',
         'statistics' => 'Estadísticas',
+        'news' => 'Noticias',
         'roles' => 'Roles y Permisos',
     ];
 
@@ -54,6 +55,7 @@ class Permission extends Model
         'matchdays' => 'matchdays',
         'fields' => 'fields',
         'statistics' => 'statistics',
+        'news' => 'news_articles',
         'roles' => 'roles',
     ];
 

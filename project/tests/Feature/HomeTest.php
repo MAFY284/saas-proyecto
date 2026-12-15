@@ -11,24 +11,24 @@ class HomeTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_el_inicio_indica_que_no_hay_sesion(): void
+    public function test_el_inicio_muestra_las_noticias_a_los_invitados(): void
     {
         $this->get('/')
             ->assertOk()
-            ->assertSee('No has iniciado sesión')
+            ->assertSee('Aún no hay noticias publicadas')
             ->assertDontSee('Usuarios')
             ->assertDontSee('Partidos')
             ->assertDontSee('Actas');
     }
 
-    public function test_el_inicio_saluda_al_usuario_autenticado(): void
+    public function test_el_inicio_muestra_las_noticias_y_el_menu_de_cuenta_al_usuario_autenticado(): void
     {
         $user = User::factory()->create(['name' => 'Ana Ruiz']);
 
         $this->actingAs($user)
             ->get('/')
             ->assertOk()
-            ->assertSee('Has iniciado sesión como Ana Ruiz')
+            ->assertSee('Aún no hay noticias publicadas')
             ->assertDontSee('Usuarios')
             ->assertDontSee(route('leagues.index'))
             ->assertDontSee('Administración')

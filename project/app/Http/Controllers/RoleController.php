@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class RoleController extends Controller
 {
@@ -39,7 +40,9 @@ class RoleController extends Controller
             ->paginate(8)
             ->withQueryString();
 
-        return view('roles.index', compact('roles', 'search'));
+        $defaultRoleId = Role::query()->defaultForRegistration()->value('id');
+
+        return view('roles.index', compact('roles', 'search', 'defaultRoleId'));
     }
 
     public function create()
@@ -82,10 +85,15 @@ class RoleController extends Controller
             $role->league_id = $leagueId;
         }
 
-        DB::transaction(function () use ($role) {
+        DB::transaction(function () use ($role, $data) {
+            $role = clone $role;
             $role->save();
             $this->copyLegacyAccess($role, $role, inherit: false);
-        });
+
+            if (! empty($data['is_default'])) {
+                $role->setDefaultForRegistration(true);
+            }
+        }, 3);
 
         return redirect()
             ->route('roles.index')
@@ -96,7 +104,9 @@ class RoleController extends Controller
     {
         abort_unless($role->isParticipantType(), 404);
 
-        return view('roles.edit', compact('role'));
+        $defaultRoleId = Role::query()->defaultForRegistration()->value('id');
+
+        return view('roles.edit', compact('role', 'defaultRoleId'));
     }
 
     public function update(Request $request, Role $role)
@@ -104,24 +114,30 @@ class RoleController extends Controller
         abort_unless($role->isParticipantType(), 404);
 
         $data = $this->validatedData($request, $role);
-        $previousRole = clone $role;
+        $leagueId = $data['league_id'] ?? $request->input('league_id');
 
-        $role->name = $data['name'];
-        $role->slug = $data['slug'];
-        $role->description = $data['description'] ?? null;
-        $role->is_active = $data['is_active'];
+        DB::transaction(function () use ($role, $data, $leagueId) {
+            $role = Role::query()->lockForUpdate()->findOrFail($role->id);
+            $previousRole = clone $role;
+            $role->name = $data['name'];
+            $role->slug = $data['slug'];
+            $role->description = $data['description'] ?? null;
+            $role->is_active = $data['is_active'];
 
-        if (Schema::hasColumn('roles', 'league_id') && ($data['league_id'] ?? $request->input('league_id'))) {
-            $role->league_id = $data['league_id'] ?? $request->input('league_id');
-        }
+            if ($leagueId && Schema::hasColumn('roles', 'league_id')) {
+                $role->league_id = $leagueId;
+            }
 
-        DB::transaction(function () use ($role, $previousRole) {
             if ($role->isDirty('slug') || $role->participantType() !== $previousRole->participantType()) {
                 $this->copyLegacyAccess($role, $previousRole);
             }
 
             $role->save();
-        });
+
+            if (array_key_exists('is_default', $data) || ! $role->is_active) {
+                $role->setDefaultForRegistration((bool) ($data['is_default'] ?? false));
+            }
+        }, 3);
 
         return redirect()
             ->route('roles.index')
@@ -220,9 +236,16 @@ class RoleController extends Controller
             'slug' => ['nullable', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:255'],
             'is_active' => ['required', 'boolean'],
+            'is_default' => ['sometimes', 'boolean'],
         ], [
             'name.required' => 'El nombre del tipo es obligatorio.',
         ]);
+
+        if (! empty($validated['is_default']) && ! $validated['is_active']) {
+            throw ValidationException::withMessages([
+                'is_default' => 'El rol predeterminado debe estar activo.',
+            ]);
+        }
 
         $slug = $validated['slug'] ?? $role?->slug ?? $validated['name'];
 

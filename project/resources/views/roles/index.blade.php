@@ -143,6 +143,9 @@
                         <td class="px-3 py-3 font-medium text-gray-800">
                             <div>{{ $role->name }}</div>
                             <div class="text-xs text-gray-400 font-mono">{{ $role->slug }}</div>
+                            @if ($role->id === $defaultRoleId)
+                                <span class="text-xs font-medium text-blue-700">Predeterminada</span>
+                            @endif
                         </td>
                         <td class="px-3 py-3 text-gray-600 max-w-xs truncate">
                             {{ $role->description ?: '—' }}

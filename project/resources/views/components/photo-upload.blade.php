@@ -1,4 +1,4 @@
-@props(['name', 'label', 'maxMb', 'url' => null, 'removeName' => null])
+@props(['name', 'label', 'maxMb', 'url' => null, 'removeName' => null, 'landscape' => false])
 
 @php
     $removing = $removeName && (string) old($removeName, '0') === '1';
@@ -8,9 +8,9 @@
 <div data-photo-upload>
     <label for="{{ $name }}" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">{{ $label }}</label>
 
-    <div class="flex items-center gap-4">
-        <div class="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-gray-200 bg-gray-100"
-            style="width: 80px; height: 80px; flex: 0 0 80px; overflow: hidden; border-radius: 50%;">
+    <div @class(['flex gap-4', 'flex-col sm:flex-row sm:items-center' => $landscape, 'items-center' => ! $landscape])>
+        <div class="flex shrink-0 items-center justify-center overflow-hidden border-2 border-gray-200 bg-gray-100"
+            style="{{ $landscape ? 'width: 144px; height: 81px; border-radius: 8px;' : 'width: 80px; height: 80px; flex: 0 0 80px; border-radius: 50%;' }}">
             <img
                 data-photo-preview
                 data-original-url="{{ $url }}"

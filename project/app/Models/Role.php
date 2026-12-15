@@ -41,6 +41,21 @@ class Role extends Model
         return ! in_array(strtolower($this->slug), self::SYSTEM_SLUGS, true);
     }
 
+    public function scopeDefaultForRegistration(Builder $query): Builder
+    {
+        return $query->participantTypes()
+            ->where('is_active', true)
+            ->where('roles.id', DB::table('registration_settings')->where('id', 1)->select('default_role_id'));
+    }
+
+    public function setDefaultForRegistration(bool $isDefault): void
+    {
+        DB::table('registration_settings')
+            ->where('id', 1)
+            ->when(! $isDefault, fn ($query) => $query->where('default_role_id', $this->id))
+            ->update(['default_role_id' => $isDefault ? $this->id : null]);
+    }
+
     /**
      * @return array<string, string>
      */
@@ -128,13 +143,15 @@ class Role extends Model
 
     public function accessPermission(Collection $permissions, string $resource, string $action = 'read'): bool
     {
-        $permission = $permissions[$this->accessKey($resource)]
-            ?? $permissions[$this->legacyAccessKey($resource)]
-            ?? null;
-
         $column = 'can_'.$action;
+        $permission = $permissions[$this->accessKey($resource)] ?? null;
+
+        if ($resource === 'news') {
+            return (bool) $permission?->{$column};
+        }
+
+        $permission ??= $permissions[$this->legacyAccessKey($resource)] ?? null;
 
         return $permission === null ? $this->hasPermission($column, $resource) : $permission->{$column};
     }
 }
-
