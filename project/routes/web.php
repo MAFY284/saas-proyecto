@@ -49,7 +49,10 @@ Route::middleware('auth')->group(function () {
     Route::resource('players', PlayerController::class)
         ->except(['show']);
 
-    Route::get('matches', [MatchController::class, 'index'])->name('matches.index');
+    Route::delete('matches/{game?}', [MatchController::class, 'destroy'])->name('matches.destroy');
+    Route::resource('matches', MatchController::class)
+        ->parameters(['matches' => 'game'])
+        ->except(['show', 'destroy']);
 
     Route::delete('referee-cards/{refereeCard?}', [RefereeCardController::class, 'destroy'])->name('referee-cards.destroy');
     Route::resource('referee-cards', RefereeCardController::class)
