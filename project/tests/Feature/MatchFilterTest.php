@@ -82,6 +82,20 @@ class MatchFilterTest extends TestCase
             ->assertSee('Cuartos de final · Jornada 1');
     }
 
+    public function test_el_listado_de_partidos_muestra_crear_partido_para_admin(): void
+    {
+        $admin = User::factory()->create([
+            'email' => User::BOOTSTRAP_ADMIN_EMAIL,
+        ]);
+
+        $this->makeContext();
+
+        $this->actingAs($admin)
+            ->get(route('matches.index'))
+            ->assertOk()
+            ->assertSee('Crear Partido');
+    }
+
     public function test_un_partido_programado_no_guarda_goles(): void
     {
         $user = User::factory()->create();
