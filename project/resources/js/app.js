@@ -1,3 +1,6 @@
+import './news.js';
+import './users.js';
+
 document.addEventListener('DOMContentLoaded', () => {
     const navbar = document.querySelector('#navbar');
 

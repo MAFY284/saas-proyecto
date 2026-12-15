@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Language;
+use App\Models\Role;
 use App\Models\User;
 use App\Support\EmailValidation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class RegisterController extends Controller
 {
@@ -45,7 +47,16 @@ class RegisterController extends Controller
         $data['language_id'] = $language->id;
         $data['is_active'] = true;
 
-        $user = User::create($data);
+        $user = DB::transaction(function () use ($data): User {
+            $user = User::create($data);
+            $defaultRoleId = Role::query()->defaultForRegistration()->sharedLock()->value('id');
+
+            if ($defaultRoleId !== null) {
+                $user->roles()->attach($defaultRoleId);
+            }
+
+            return $user;
+        }, 3);
 
         Auth::login($user);
 

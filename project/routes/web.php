@@ -6,6 +6,7 @@ use App\Http\Controllers\FieldController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\MatchController;
 use App\Http\Controllers\MatchdayController;
+use App\Http\Controllers\NewsController;
 use App\Http\Controllers\PlayerController;
 use App\Http\Controllers\PositionController;
 use App\Http\Controllers\RefereeCardController;
@@ -15,9 +16,8 @@ use App\Http\Controllers\TeamController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return view('home');
-})->name('home');
+Route::get('/', [NewsController::class, 'home'])->name('home');
+Route::get('noticias/{article}', [NewsController::class, 'show'])->whereNumber('article')->name('news.show');
 
 Route::middleware('guest')->group(function () {
     Route::get('/register', [RegisterController::class, 'create'])->name('register');
@@ -29,6 +29,12 @@ Route::middleware('guest')->group(function () {
 Route::redirect('/dashboard', '/');
 
 Route::middleware(['auth', 'module.access'])->group(function () {
+    Route::delete('administracion/noticias', [NewsController::class, 'destroySelected'])->name('news.destroy-selected');
+    Route::resource('administracion/noticias', NewsController::class)
+        ->parameters(['noticias' => 'article'])
+        ->names('news')
+        ->except(['show']);
+
     Route::post('users/process', [UserController::class, 'process'])->name('users.process');
     Route::delete('users/{user?}', [UserController::class, 'destroy'])->name('users.destroy');
     Route::resource('users', UserController::class)->except(['show', 'destroy']);

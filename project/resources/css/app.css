@@ -7,3 +7,45 @@
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
 }
+
+.news-cascade-viewport {
+    --news-cascade-columns: 1;
+}
+
+@media (width >= 480px) {
+    .news-cascade-viewport { --news-cascade-columns: 2; }
+}
+
+@media (width >= 768px) {
+    .news-cascade-viewport { --news-cascade-columns: 3; }
+}
+
+@media (width >= 1280px) {
+    .news-cascade-viewport { --news-cascade-columns: 5; }
+}
+
+.news-cascade-viewport[data-cascade-ready], [data-cascade-content] {
+    display: grid;
+    grid-template-columns: repeat(var(--news-cascade-visible, var(--news-cascade-columns)), minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.news-cascade-viewport[data-cascade-ready] {
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+}
+
+.news-cascade-column {
+    position: relative;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    overflow-anchor: none;
+    scrollbar-width: none;
+}
+
+.news-cascade-track {
+    display: grid;
+    gap: 1rem;
+    padding-bottom: 1rem;
+}

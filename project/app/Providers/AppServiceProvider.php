@@ -50,6 +50,10 @@ class AppServiceProvider extends ServiceProvider
                 $adminItems[] = $link('Acceso', 'access.index', 'GET', 'access.*');
             }
 
+            if ($user?->canAccess('news')) {
+                $adminItems[] = $link('Noticias', 'news.index', 'GET', 'news.*');
+            }
+
             $sportsItems = [];
 
             if ($user) {
@@ -79,7 +83,7 @@ class AppServiceProvider extends ServiceProvider
                         'id'        => 'admin',
                         'label'     => 'Administración',
                         'url'       => $adminItems[0]['url'],
-                        'is_active' => request()->routeIs('users.*', 'roles.*', 'access.*'),
+                        'is_active' => request()->routeIs('users.*', 'roles.*', 'access.*', 'news.index', 'news.create', 'news.edit'),
                         'items'     => $adminItems,
                     ]]),
                     ...($sportsItems === [] ? [] : [[

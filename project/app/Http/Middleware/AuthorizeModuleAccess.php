@@ -13,6 +13,7 @@ class AuthorizeModuleAccess
         'roles' => 'roles',
         'access' => 'roles',
         'leagues' => 'leagues',
+        'news' => 'news',
     ];
 
     public function handle(Request $request, Closure $next): Response
@@ -25,7 +26,7 @@ class AuthorizeModuleAccess
 
         $permission = match ($action) {
             'create', 'store' => 'create',
-            'destroy' => 'delete',
+            'destroy', 'destroy-selected' => 'delete',
             'edit', 'update', 'process' => 'write',
             default => $request->isMethodSafe() ? 'read' : 'write',
         };

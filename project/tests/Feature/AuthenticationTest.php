@@ -71,7 +71,7 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_cerrar_sesion_vuelve_al_mensaje_de_invitado(): void
+    public function test_cerrar_sesion_vuelve_al_inicio_para_invitados(): void
     {
         $user = User::factory()->create();
 
@@ -81,7 +81,8 @@ class AuthenticationTest extends TestCase
 
         $this->get('/')
             ->assertOk()
-            ->assertSee('No has iniciado sesión');
+            ->assertSee('Registro')
+            ->assertDontSee('Cerrar sesión');
 
         $this->assertGuest();
     }

@@ -58,6 +58,26 @@
         @enderror
     </div>
 
+    <div>
+        <input type="hidden" name="is_default" value="0">
+        <label class="inline-flex items-center gap-2 text-[0.9rem] font-semibold text-gray-700 cursor-pointer">
+            <input
+                id="is_default"
+                name="is_default"
+                type="checkbox"
+                value="1"
+                class="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                aria-describedby="role-default-help"
+                @checked(old('is_default', $role->exists && $role->id === ($defaultRoleId ?? null)))
+            >
+            Predeterminada
+        </label>
+        <span id="role-default-help" class="mt-1.5 block text-xs text-gray-500">Se asigna a las cuentas nuevas y reemplaza al rol predeterminado anterior.</span>
+        @error('is_default')
+            <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
+        @enderror
+    </div>
+
     <div class="md:col-span-2 xl:col-span-3">
         <label for="description" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Descripción del tipo</label>
         <input
