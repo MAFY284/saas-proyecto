@@ -5,6 +5,7 @@
 @endif
 
 @php
+    $quadrangularScoreReadOnly = in_array((int) ($quadrangularStage ?? 0), [1, 2], true);
     $fieldClass = 'w-full rounded-lg border border-gray-300 bg-white px-[0.7rem] py-[0.55rem] font-sans focus:border-blue-600 focus:outline focus:outline-2 focus:outline-offset-1 focus:outline-blue-600';
 @endphp
 
@@ -116,15 +117,15 @@
         <label for="local_goals" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Goles del local</label>
         <input
             id="local_goals"
-            name="local_goals"
+            @unless ($quadrangularScoreReadOnly) name="local_goals" @endunless
             type="number"
             min="0"
             max="999"
-            value="{{ old('local_goals', $game->local_goals) }}"
+            value="{{ $quadrangularScoreReadOnly ? (in_array($game->status, ['in_progress', 'finished'], true) ? $game->local_goals : null) : old('local_goals', $game->local_goals) }}"
             class="{{ $fieldClass }}"
-            data-goals-input
+            @if ($quadrangularScoreReadOnly) readonly @else data-goals-input @endif
         >
-        <span class="mt-1.5 block text-xs text-gray-500">Déjalo vacío si el partido aún no se ha jugado.</span>
+        <span class="mt-1.5 block text-xs text-gray-500">{{ $quadrangularScoreReadOnly ? 'Captura el marcador en la cédula arbitral.' : 'Déjalo vacío si el partido aún no se ha jugado.' }}</span>
         @error('local_goals')
             <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
         @enderror
@@ -134,13 +135,13 @@
         <label for="visitor_goals" class="mb-1.5 block text-[0.9rem] font-semibold text-gray-700">Goles del visitante</label>
         <input
             id="visitor_goals"
-            name="visitor_goals"
+            @unless ($quadrangularScoreReadOnly) name="visitor_goals" @endunless
             type="number"
             min="0"
             max="999"
-            value="{{ old('visitor_goals', $game->visitor_goals) }}"
+            value="{{ $quadrangularScoreReadOnly ? (in_array($game->status, ['in_progress', 'finished'], true) ? $game->visitor_goals : null) : old('visitor_goals', $game->visitor_goals) }}"
             class="{{ $fieldClass }}"
-            data-goals-input
+            @if ($quadrangularScoreReadOnly) readonly @else data-goals-input @endif
         >
         @error('visitor_goals')
             <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
