@@ -9,6 +9,7 @@ use App\Models\Referee;
 use App\Models\RefereeCard;
 use App\Models\RefereeCardPlayer;
 use App\Models\Team;
+use App\Services\QuadrangularFinalService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -234,11 +235,36 @@ class RefereeCardController extends Controller
                 ? (int) $card->visitor_score
                 : 0;
 
+            $tournament = $game->tournament;
+            $isQuadrangular = $tournament?->isQuadrangular();
+            $isSemifinal = $isQuadrangular && $this->isQuadrangularSemifinal($game);
+
+            if ($isQuadrangular) {
+                if ($game->local_team_id === null || $game->visitor_team_id === null || $localGoals === $visitorGoals) {
+                    throw ValidationException::withMessages([
+                        'local_score' => 'El partido del cuadrangular requiere ambos equipos y un ganador.',
+                    ]);
+                }
+
+                $final = $isSemifinal ? $tournament->quadrangularFinal()->first() : null;
+                if ($final && in_array($final->status, ['in_progress', 'finished'], true)
+                    && ($game->status !== 'finished'
+                        || ($game->local_goals <=> $game->visitor_goals) !== ($localGoals <=> $visitorGoals))) {
+                    throw ValidationException::withMessages([
+                        'local_score' => 'La final ya comenz├│ o termin├│. El ganador de la semifinal debe conservarse.',
+                    ]);
+                }
+            }
+
             $game->update([
                 'local_goals' => $localGoals,
                 'visitor_goals' => $visitorGoals,
                 'status' => 'finished',
             ]);
+
+            if ($isSemifinal) {
+                app(QuadrangularFinalService::class)->createQuadrangularFinal($tournament, (int) $game->matchday_id);
+            }
 
             if ($game->tournament_id) {
                 $tournamentIds->push((int) $game->tournament_id);
@@ -262,6 +288,17 @@ class RefereeCardController extends Controller
 
             $gkController->recalculateGroupPoints($tournamentId);
         }
+    }
+
+    private function isQuadrangularSemifinal(Game $game): bool
+    {
+        return DB::table('matchdays')
+            ->join('eliminations', 'eliminations.id', '=', 'matchdays.elimination_id')
+            ->where('matchdays.id', $game->matchday_id)
+            ->where('eliminations.tournament_id', $game->tournament_id)
+            ->where('eliminations.name', 'Semifinales')
+            ->where('matchdays.name', 'Jornada de semifinales')
+            ->exists();
     }
 
     private function syncMatchdayStatus(int $matchdayId): void
@@ -310,7 +347,7 @@ class RefereeCardController extends Controller
         $currentMatchId = $refereeCard?->match_id;
 
         $matches = Game::query()
-            ->with(['localTeam', 'visitorTeam'])
+            ->with(['localTeam', 'visitorTeam', 'tournament', 'matchdayRecord.elimination'])
             ->where(function ($query) use ($currentMatchId) {
                 $query->whereDoesntHave('refereeCard');
 
@@ -409,7 +446,7 @@ class RefereeCardController extends Controller
         $refereeExists = Rule::exists('players', 'id')
             ->where(fn ($query) => $query->where('type_id', 'referee'));
 
-        return $request->validate([
+        $data = $request->validate([
             'match_id' => [
                 'required',
                 'integer',
@@ -454,5 +491,25 @@ class RefereeCardController extends Controller
             'players.*.direct_red_cards.min' => 'La roja directa no puede ser negativa.',
             'players.*.direct_red_cards.max' => 'Un jugador no puede tener más de una roja directa.',
         ]);
+
+        $game = Game::query()->with('tournament')->findOrFail($data['match_id']);
+
+        if ($game->tournament?->isQuadrangular()) {
+            if ((int) $data['field_id'] !== (int) $game->field_id) {
+                throw ValidationException::withMessages([
+                    'field_id' => 'La cancha de la cédula debe coincidir con la cancha programada del partido.',
+                ]);
+            }
+
+            $matchDate = $game->date_time?->format('Y-m-d');
+
+            if ($matchDate === null || $data['match_date'] !== $matchDate) {
+                throw ValidationException::withMessages([
+                    'match_date' => 'La fecha de la cédula debe coincidir con el día programado del partido.',
+                ]);
+            }
+        }
+
+        return $data;
     }
 }

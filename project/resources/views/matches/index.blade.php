@@ -4,9 +4,6 @@
 @section('module', 'Partidos')
 
 @php
-    $canWrite = auth()->user()->canAccess('matches', true);
-    $canCreate = auth()->user()->canAccessAction('matches', 'create');
-    $canDelete = auth()->user()->canAccessAction('matches', 'delete');
 
     $tournamentFilterOptions = $tournaments->map(fn ($tournament) => [
         'value' => $tournament->id,
@@ -56,62 +53,11 @@
     </form>
 @endsection
 
-@if ($canCreate)
-@section('actions')
-    <a
-        href="{{ route('matches.create') }}"
-        class="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-700"
-    >
-        Crear Partido
-    </a>
-@endsection
-
-@endif
-
-@if ($canDelete)
-@section('header-center')
-    <div id="bulk-menu" class="relative hidden" hidden>
-        <button
-            type="button"
-            id="bulk-menu-toggle"
-            class="inline-flex cursor-pointer items-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
-            aria-expanded="false"
-            aria-controls="bulk-menu-panel"
-            aria-haspopup="true"
-        >
-            Acciones
-        </button>
-        <div
-            id="bulk-menu-panel"
-            class="absolute left-0 top-full z-30 mt-1 hidden w-48 rounded-lg border border-gray-200 bg-white py-1 shadow-lg"
-        >
-            <button
-                type="submit"
-                form="bulk-form"
-                formaction="{{ route('matches.destroy') }}"
-                name="_method"
-                value="DELETE"
-                id="delete-selected"
-                class="block w-full cursor-pointer border-0 bg-transparent px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
-                onclick="return confirm('¿Eliminar los partidos seleccionados?')"
-            >
-                Eliminar
-            </button>
-        </div>
-    </div>
-@endsection
-@endif
-
 @section('header-right')
     @include('pagination.header', ['paginator' => $paginator])
 @endsection
 
 @section('content')
-    @if ($canDelete)
-        <form id="bulk-form" method="POST">
-            @csrf
-        </form>
-    @endif
 
     <form method="GET" action="{{ route('matches.index') }}" class="mb-5 flex flex-wrap items-end gap-3">
         <input type="hidden" name="q" value="{{ $search }}">
@@ -187,16 +133,6 @@
         <table class="min-w-full border-collapse text-left text-sm">
             <thead>
                 <tr class="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
-                    @if ($canDelete)
-                        <th class="w-10 px-3 py-3">
-                            <input
-                                id="select-all"
-                                type="checkbox"
-                                class="rounded border-gray-300"
-                                aria-label="Seleccionar todos"
-                            >
-                        </th>
-                    @endif
                     <th class="px-3 py-3">Fecha</th>
                     <th class="px-3 py-3">Torneo</th>
                     <th class="px-3 py-3">Jornada</th>
@@ -209,23 +145,7 @@
             </thead>
             <tbody>
                 @forelse ($games as $game)
-                    <tr
-                        @if ($canWrite)
-                            data-edit-url="{{ route('matches.edit', $game) }}"
-                        @endif
-                        class="border-b border-gray-100 {{ $canWrite ? 'cursor-pointer hover:bg-gray-50' : '' }}"
-                    >
-                        @if ($canDelete)
-                            <td class="px-3 py-3" onclick="event.stopPropagation()">
-                                <input
-                                    form="bulk-form"
-                                    type="checkbox"
-                                    name="ids[]"
-                                    value="{{ $game->id }}"
-                                    class="row-check rounded border-gray-300"
-                                >
-                            </td>
-                        @endif
+                    <tr class="border-b border-gray-100">
                         <td class="px-3 py-3 text-gray-600">
                             {{ $game->date_time?->format('d/m/Y H:i') ?? '—' }}
                         </td>
@@ -255,16 +175,13 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="{{ $canDelete ? 9 : 8 }}" class="px-3 py-8 text-center text-gray-500">No hay partidos registrados.</td>
+                        <td colspan="8" class="px-3 py-8 text-center text-gray-500">No hay partidos registrados.</td>
                     </tr>
                 @endforelse
             </tbody>
         </table>
     </div>
 
-    @if ($canWrite || $canDelete)
-        @include('layouts.partials.crud-bulk-scripts')
-    @endif
 @endsection
 
 @push('scripts')

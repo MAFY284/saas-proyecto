@@ -20,10 +20,14 @@
                     data-local-team-id="{{ $match->local_team_id }}"
                     data-visitor-team-id="{{ $match->visitor_team_id }}"
                     data-match-date="{{ $match->date_time?->format('Y-m-d') }}"
+                    data-quadrangular="{{ $match->tournament?->isQuadrangular() ? '1' : '0' }}"
                     data-field-id="{{ $match->field_id }}"
                     @selected(old('match_id', $refereeCard->match_id) == $match->id)
                 >
                     {{ $match->date_time?->format('d/m/Y H:i') }} ·
+                    @if ($match->tournament?->isQuadrangular() && $match->matchdayRecord?->elimination)
+                        {{ $match->matchdayRecord->elimination->name }} ·
+                    @endif
                     {{ $match->localTeam?->name ?? 'Local' }} vs {{ $match->visitorTeam?->name ?? 'Visitante' }}
                 </option>
             @endforeach
@@ -44,6 +48,10 @@
                 </option>
             @endforeach
         </select>
+        <input type="hidden" id="scheduled_field_id" name="field_id" disabled>
+        <p id="scheduled-field-hint" class="mt-1.5 hidden text-xs text-gray-500">
+            Se usa la cancha programada del partido.
+        </p>
         @error('field_id')
             <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
         @enderror
@@ -75,6 +83,9 @@
             required
             class="{{ $fieldClass }}"
         >
+        <p id="match-date-hint" class="mt-1.5 hidden text-xs text-gray-500">
+            El cuadrangular usa la fecha y hora programadas del partido.
+        </p>
         @error('match_date')
             <span class="mt-1.5 block text-xs text-red-700">{{ $message }}</span>
         @enderror
@@ -357,6 +368,32 @@
                 }
             });
 
+            function syncMatchSchedule() {
+                const option = matchSelect?.selectedOptions?.[0];
+                const isQuadrangular = option?.dataset.quadrangular === '1';
+
+                if (dateInput) {
+                    dateInput.readOnly = isQuadrangular;
+                    if (isQuadrangular) {
+                        dateInput.value = option.dataset.matchDate;
+                    }
+                }
+
+                const scheduledField = document.getElementById('scheduled_field_id');
+
+                fieldSelect.disabled = isQuadrangular;
+                scheduledField.disabled = !isQuadrangular;
+                if (isQuadrangular) {
+                    scheduledField.value = option.dataset.fieldId;
+                    fieldSelect.value = scheduledField.value;
+                }
+
+                document.getElementById('scheduled-field-hint').classList.toggle('hidden', !isQuadrangular);
+                document.getElementById('match-date-hint')?.classList.toggle('hidden', !isQuadrangular);
+            }
+
+            matchSelect?.addEventListener('change', syncMatchSchedule);
+            syncMatchSchedule();
             matchSelect?.addEventListener('change', syncPlayers);
             syncPlayers();
         });
